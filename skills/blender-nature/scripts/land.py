@@ -28,9 +28,10 @@ PAINT = {'turf': ('#6cad42', '#aad152', '#bf9f68', '#dac388', '#ecdaa2'),       
          'bark': ('#4b3a30', '#7b5f49', '#a98a68'),
          'moss': ('#3f7a30', '#6ea53f', '#a6cf58')}                                  # the shaded side, the cushion, and its crown                                  # furrow, plate and the edge of a plate
 # What weathers the stone of painted('rock'), each from 0 to 1. line_vary: how unevenly wide the pale worn line is. line_break: how much of it
-# is rubbed out. line_shade: how much of it is left where the stone is in shade. patches: brush patches, soft edged here and hard there, that
-# cross the facets. tear: how far they tear the edge of the shade. blots: three large washes, each with a darker rim. lichen: pale spots.
+# is rubbed out. line_shade: how much of it is left where the stone is in shade. patches: brush patches, soft edged here and hard there, each
+# ending with its plane. tear: how ragged the edge of the shade is on the round skin (a flat face is lit evenly, so it has none). blots: three large washes, each with a darker rim. lichen: pale spots.
 WEATHER = {'line_vary': .7, 'line_break': .45, 'line_shade': .15, 'patches': .3, 'tear': .25, 'blots': 0.0, 'lichen': .3}
+SHORT = .15                                                  # a worn strip shorter than this share of the stone's smallest side gets no line: a chip of line reads as a scratch
 FLAKES = (.11, .035)                                        # how deep the two kinds of second cut of a boulder go, as shares of a block's smallest side
 
 
@@ -140,7 +141,7 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         if lamp is not None:                                 # a sun that was deleted and made again keeps its name: point at the new one
             for d in m.node_tree.animation_data.drivers: d.driver.variables[0].targets[0].id = lamp
         return m
-    n = Nodes(m.name); attr = lambda a: n.add('Attribute', attribute_name=a).outputs['Fac']; brush = lambda s, turn, lo=.44, hi=.56: n.ramp(n.noise(1, 1.5, co=n.scaled(s, s * .3, s, co=n.scaled(rot=(0, 0, turn)))), lo, hi)      # turned first, then stretched: a Mapping node on its own stretches first
+    n = Nodes(m.name); attr = lambda a: n.add('Attribute', attribute_name=a).outputs['Fac']; brush = lambda s, turn, lo=.44, hi=.56, co=None: n.ramp(n.noise(1, 1.5, co=n.scaled(s, s * .3, s, co=n.scaled(rot=(0, 0, turn), **({} if co is None else {'co': co})))), lo, hi)      # turned first, then stretched: a Mapping node on its own stretches first
     off = lambda v, k: n.math('MULTIPLY', n.math('SUBTRACT', v, .5), k)
     if kind == 'leaf':                                      # lit by where the sun stands and by the ball a cluster sits on, never by the shadow of the leaf beside it
         way = n.add('CombineXYZ')
@@ -164,20 +165,20 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         k = attr('grain_k'); far_ = n.add('VectorMath', {0: n.co, 'Scale': n.math('ADD', k, n.math('LESS_THAN', k, 1e-6))}, operation='SCALE').outputs[0]      # a large rock shows more marks than a small one, and larger ones: as the square root of its size
         torn = n.add('VectorMath', {0: far_, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': far_, 'Scale': 3.2, 'Detail': 3.0}).outputs[1], 'Scale': .45}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
         soft_ = n.ramp(n.noise(1.7, 1, co=n.scaled(rot=(1.1, .4, .7), co=far_)), .42, .62, .004, .13)      # the edge of a patch is hard in one place and soft in the next
-        own_ = n.add('VectorMath', {0: torn, 1: n.add('VectorMath', {0: n.add('NewGeometry').outputs['True Normal'], 'Scale': 7.0}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]      # every plane has patches of its own: a patch ends where its plane ends
+        lot = attr('lot'); own_ = n.add('VectorMath', {0: torn, 1: n.add('VectorMath', {0: n.add('CombineXYZ', {k_: n.math('MULTIPLY', lot, v) for k_, v in (('X', 23.1), ('Y', 31.7), ('Z', 17.3))}).outputs[0], 'Scale': 1.0}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]      # every plane has patches of its own: a patch ends where its plane ends
         dabs = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(1.9, 2, co=own_), .53), soft_), .5, clamp=True)      # brush patches
         low = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(2.6, 2, co=n.scaled(rot=(.6, 1.9, .3), co=own_)), .56), soft_), .5, clamp=True)
-        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(1.1, 3), .25)), .15, .85), c[0], c[1]); stone = n.mix(n.math('MULTIPLY', brush(1.6, .5, .55, .75), .18), stone, '#e2d9c2')      # one tone to a face, washed over with blotches and pale strokes
+        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(1.1, 3, co=far_), .25)), .15, .85), c[0], c[1]); stone = n.mix(n.math('MULTIPLY', brush(1.6, .5, .55, .75, co=far_), .18), stone, '#e2d9c2')      # one tone to a face, washed over with blotches and pale strokes
         stone = n.mix(n.math('MULTIPLY', dabs, w['patches']), stone, '#2e2a1f', 'ADD'); stone = n.mix(n.math('MULTIPLY', low, w['patches']), stone, '#dadde7', 'MULTIPLY')      # lighter and darker, whatever the tone under it
-        stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2), .46, .64), .6), stone, '#8b97a6')                                                   # cool grey where the stone is weathered
+        stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2, co=far_), .46, .64), .6), stone, '#8b97a6')                                                   # cool grey where the stone is weathered
         where = attr('wash'); gen = n.add('VectorMath', {0: n.add('TexCoord').outputs['Generated'], 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.1, 'Detail': 3.0}).outputs[1], 'Scale': .34}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
         for i, wash in enumerate(('#9c86ad', '#869f78', '#7e9bc6')):      # three large washes, as watercolour dries: pale inside, darker at the rim; every stone has them elsewhere
             spot = n.add('CombineXYZ', {k: n.math('ADD', n.math('FRACT', n.math('MULTIPLY', where, 7.31 * (i + 1) + 3.17 * j)), .17) for j, k in enumerate(('X', 'Y', 'Z'))}).outputs[0]
             d = n.add('VectorMath', {0: gen, 1: spot}, operation='DISTANCE').outputs['Value']; rim = n.math('MULTIPLY', n.ramp(d, .27, .30), n.ramp(d, .36, .33))
             stone = n.mix(n.math('MULTIPLY', n.ramp(d, .35, .33), .45 * w['blots']), stone, wash); stone = n.mix(n.math('MULTIPLY', rim, .8 * w['blots']), stone, _hex([.6 * x for x in lin(wash)]))
         stone = n.mix(n.math('MULTIPLY', n.ramp(xyz, .22, .0), .55), stone, '#7b8390')                                                               # and darker toward the ground it stands in
-        warp = n.add('VectorMath', {0: n.co, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.5, 'Detail': 2.0}).outputs[1], 'Scale': .35}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
-        crack = n.math('MULTIPLY', n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2), .50, .58)), n.ramp(attr('tone'), .30, .36))      # cracked facets and whole ones: a crack ends where its facet ends
+        warp = n.add('VectorMath', {0: far_, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': far_, 'Scale': 2.5, 'Detail': 2.0}).outputs[1], 'Scale': .35}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
+        crack = n.math('MULTIPLY', n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2, co=far_), .50, .58)), n.ramp(attr('tone'), .30, .36))      # cracked facets and whole ones: a crack ends where its facet ends
         stone = n.mix(n.math('MULTIPLY', crack, .85), stone, '#463d37')      # a few cracks, each drawn for a stretch and then lost
         up = n.add('SeparateXYZ', {'Vector': n.add('NewGeometry').outputs['Normal']}).outputs['Z']
         clumps = n.math('MULTIPLY', n.ramp(n.noise(2.2, 2, co=n.scaled(rot=(.3, .8, 1.4), co=far_)), .62 - .18 * w['lichen'], .68 - .18 * w['lichen']), n.ramp(up, -.1, .3))      # lichen: round spots in colonies, never underneath
@@ -198,7 +199,7 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         dry = n.ramp(n.add('ObjectInfo').outputs['Random'], .86, .88); paint = n.mix(n.ramp(attr('along'), .05, .85), c[0], n.mix(dry, c[1], c[2]))
     normal = None
     if kind == 'rock' and worn_by['tear']:                  # the patches lean the face toward the sun and away from it, so the edge of the shade follows them
-        normal = n.add('VectorMath', {0: n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: n.add('VectorMath', {0: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': torn, 'Scale': 2.4, 'Detail': 2.0}).outputs[1], 1: (.5, .5, .5)}, operation='SUBTRACT').outputs[0], 'Scale': 2.2 * worn_by['tear']}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]}, operation='NORMALIZE').outputs['Vector']
+        normal = n.add('VectorMath', {0: n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: n.add('VectorMath', {0: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': torn, 'Scale': 2.4, 'Detail': 2.0}).outputs[1], 1: (.5, .5, .5)}, operation='SUBTRACT').outputs[0], 'Scale': n.math('MULTIPLY', n.math('LESS_THAN', attr('lot'), 1e-6), 2.2 * worn_by['tear'])}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]}, operation='NORMALIZE').outputs['Vector']
     seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1), 'Normal': normal})}); light = n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0]; lit = n.ramp(light, 1.6, 2.4)      # a sun of 100 against a sky of 1: only shade falls below
     tint = n.mix(lit, shade, sun)
     if kind == 'rock':
@@ -206,7 +207,7 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         # the worn outer edges are pale, where they look up or out: wide here and thin there, rubbed out in places, and faint or gone in shade
         wide = n.math('MULTIPLY', n.ramp(n.noise(4.5, 1, co=n.scaled(rot=(2.0, .5, 1.0), co=far_)), .38, .62), w['line_vary']); half = n.math('SUBTRACT', 1.0, n.math('MULTIPLY', wide, .85))
         line = n.ramp(n.math('SUBTRACT', n.math('ABSOLUTE', attr('across')), half), .12, -.12)
-        kept = n.ramp(n.noise(2.6, 2, co=n.scaled(rot=(.9, 2.2, .2), co=far_)), .24 + .5 * w['line_break'] - .03, .24 + .5 * w['line_break'] + .03)
+        kept = n.ramp(n.math('ADD', n.noise(2.6, 2, co=n.scaled(rot=(.9, 2.2, .2), co=far_)), off(n.noise(.9, 1, co=n.scaled(rot=(1.7, .3, .8), co=far_)), .35)), .24 + .5 * w['line_break'] - .03, .24 + .5 * w['line_break'] + .03)
         seen_by = n.math('MULTIPLY', lit, n.math('ADD', .5, n.math('MULTIPLY', full, .5))); strength = n.math('ADD', w['line_shade'], n.math('MULTIPLY', seen_by, 1.0 - w['line_shade']))
         line = n.math('MULTIPLY', n.math('MULTIPLY', n.math('MULTIPLY', n.math('MULTIPLY', attr('worn'), n.ramp(up, -.2, .5)), line), kept if w['line_break'] else 1.0), strength)
         stone = n.mix(n.math('MULTIPLY', line, .8), stone, '#f1e9d6')
@@ -452,10 +453,14 @@ def _across(me, small, kind, cut, fn, V, lv, start, tot):
         for g in {root(i) for i in f}:
             if sum(root(i) == g for i in f) == 1: rim.setdefault(g, []).append((a, b))
     rim = {g: (V[[a for a, _ in e]], V[[b for _, b in e]] - V[[a for a, _ in e]]) for g, e in rim.items()}
-    across = np.zeros(len(lv))
+    across = np.zeros(len(lv)); ends = {}
+    for i in np.flatnonzero(kind == 2):                      # how far each strip runs: the points of it that lie between the same two facets
+        two = set().union(*(at.get(v, set()) for v in corners[i]))
+        if len(two) == 2: ends.setdefault(frozenset(two), set()).update(corners[i])
+    short = {k for k, v in ends.items() if np.linalg.norm(np.ptp(V[list(v)], axis=0)) < small * SHORT}
     for i in np.flatnonzero(kind == 2):
         two = set().union(*(at.get(v, set()) for v in corners[i]))
-        if len(two) != 2: across[start[i]:start[i] + tot[i]] = 99; continue
+        if len(two) != 2 or frozenset(two) in short: across[start[i]:start[i] + tot[i]] = 99; continue
         low = min(two)
         for k, v in enumerate(corners[i]):
             if len(at.get(v, ())) != 1: continue                 # on both, where the strip closes, or on neither: the middle
@@ -491,7 +496,7 @@ def _marks(me, size, seed):
     m = len(me.polygons); _value(me, 'grain_k', np.full(m, np.clip(math.sqrt(2.6 / float(max(size))), .35, 3.0)), 'FACE'); _value(me, 'wash', np.full(m, np.random.default_rng((seed * 859 + 41) % 2**63).random()), 'FACE')
 
 
-def _stand(o, on, me, V, height_):
+def _stand(o, on, me, V, height_, main=None):
     """Stands a stone on a ground: it leans with the slope under it, and is sunk until no point of its base is in the air. V: its points as
     built, level, on z = 0; height_: how high it is."""
     base = V[V[:, 2] < height_[0] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); turn = Quaternion((0, 0, 1), o.rotation_euler.z); at = np.array(o.location)
@@ -499,8 +504,10 @@ def _stand(o, on, me, V, height_):
     slope = math.atan(float(np.hypot(*a))); lean = min(slope, math.radians(45)) * height_[1]
     if slope > math.radians(45): print(f'note: {o.name}: the ground here falls {math.degrees(slope):.0f} degrees; a stone leans 45 at most, so it is sunk deeper there')
     if slope > 1e-4:                                          # no further than its own weight allows: the middle of it stays over its base
-        me.calc_loop_triangles(); tri = V[np.array([t.vertices[:] for t in me.loop_triangles])]; vol = np.einsum('ij,ij->i', tri[:, 0], np.cross(tri[:, 1], tri[:, 2])); mid = (tri.sum(1) * vol[:, None]).sum(0) / (4 * vol.sum())
-        down = -(R[:2, :2].T @ a) / math.hypot(*a); reach = float(((base[:, :2] - mid[:2]) @ down).max()); lean = min(lean, math.atan(.8 * max(reach, 0) / max(float(mid[2]), 1e-9)))
+        me.calc_loop_triangles(); T = np.array([t.vertices[:] for t in me.loop_triangles]); main = np.ones(len(V), bool) if main is None else main; tri = V[T[main[T].all(1)]]; vol = np.einsum('ij,ij->i', tri[:, 0], np.cross(tri[:, 1], tri[:, 2])); mid = (tri.sum(1) * vol[:, None]).sum(0) / (4 * vol.sum())
+        down = -(R[:2, :2].T @ a) / math.hypot(*a); foot = V[main & (V[:, 2] < height_[0] * 1e-3)]; reach = float(((foot[:, :2] - mid[:2]) @ down).max()); most = math.atan(.8 * max(reach, 0) / max(float(mid[2]), 1e-9))
+        if most < lean - 1e-3: print(f'note: {o.name}: so tall a stone would tip over; it leans {math.degrees(most):.0f} degrees and not {math.degrees(lean):.0f}')
+        lean = min(lean, most)
     if lean > 1e-4: turn = Quaternion(Vector((a[1], -a[0], 0)), lean) @ turn
     o.rotation_euler = turn.to_euler(); P = base @ np.array(turn.to_matrix()).T
     o.location.z = float(np.min(height(on, at[0] + P[:, 0], at[1] + P[:, 1]) - P[:, 2])) - .02 * height_[0]; o['on'] = on.name
@@ -569,11 +576,15 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     N = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', N); key = own + 1000 * which; light = _hash(key.astype(np.int64), key.astype(np.int64) * 7 + 1, seed)
     _value(me, 'tone', np.where(own > 0, np.clip(.5 + (light - .5) + .25 * N.reshape(-1, 3)[:, 2], 0, 1), .6), 'FACE')      # one tone to a cut face, as if each had been painted in one stroke
     _value(me, 'worn', kind == 2, 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _marks(me, size, seed)
+    _value(me, 'lot', np.where(facet, .01 + .99 * _hash(key.astype(np.int64), key.astype(np.int64) * 3 + 2, seed + 7), 0), 'FACE')
+    main = np.zeros(len(me.vertices), bool)
+    for p in me.polygons:
+        if which[p.index] == 0: main[list(p.vertices)] = True      # the boulder itself, not the stones at its foot: they hold none of its weight
     for k in ('cut', 'stone', 'strip'): me.attributes.remove(me.attributes[k])
     V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn)
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'; o['stones'] = feet + 1
     if on is not None:                                      # first it stands and leans, then it is said what looks up
-        try: _stand(o, on, me, V, (size[2], tilt))
+        try: _stand(o, on, me, V, (size[2], tilt), main)
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
     Z = np.array(o.rotation_euler.to_matrix())[2]; up = vn.reshape(-1, 3) @ Z + (_noise(V[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(V[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1)
     _value(me, 'moss', np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) if moss else np.zeros(len(V)))      # in patches, on whatever leans less than about 50 degrees: about half of that at moss=1, a third at .4
@@ -588,7 +599,7 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     return o
 
 
-def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevices, flakes=0.0, lean=0.0, sunward=0.0):
+def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevices, flakes=0.0, lean=0.0, way=0.0):
     """The skin of a boulder, worn, joined, repaired and scaled to its size. -> (a BMesh with 'cut', 'stone' and 'strip', the random
     numbers as they stand after it)"""
     import bmesh
@@ -598,7 +609,7 @@ def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevi
         bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone'); q = turn0 + 2 * math.pi * (i + rng.uniform(-.3, .3)) / max(1, blocks - 1); f = rng.uniform(.45, .8)
         spot = (rng.uniform(-.1, .1) * size[0], rng.uniform(-.08, .08) * size[1]) if i == 0 else (math.cos(q) * a[0] * rng.uniform(.55, .9), math.sin(q) * a[1] * rng.uniform(.55, .9))
         if i: spot = (spot[0] * pull + shake.uniform(-1, 1) * small * .004 * attempt, spot[1] * pull + shake.uniform(-1, 1) * small * .004 * attempt)      # a loose block is drawn in; a second try shakes the side blocks a little
-        layers = _stone(bm, layers, rng, a if i == 0 else a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), cuts if i == 0 else max(3, cuts - 3), chisel, level if i == 0 else max(2, level - 1), at=spot, square=2.8, flakes=flakes if attempt < 6 else 0, second=np.random.default_rng((seed * 389 + 101 * i + 7 + 7919 * attempt) % 2**63))      # rounder than a stone of land.rock, so the cuts decide its shape and not the sides of a box
+        layers = _stone(bm, layers, rng, a if i == 0 else a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), cuts if i == 0 else max(3, cuts - 3), chisel, level if i == 0 else max(2, level - 1), at=spot, square=2.8, number=i, flakes=flakes if attempt < 6 else 0, second=np.random.default_rng((seed * 389 + 101 * i + 7 + 7919 * attempt) % 2**63))      # rounder than a stone of land.rock, so the cuts decide its shape and not the sides of a box
         if i: bmesh.ops.rotate(bm, verts=bm.verts[:], cent=(spot[0], spot[1], 0), matrix=Matrix.Rotation(rng.uniform(0, 3.14), 3, 'Z'))
         _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         if soft > 0: bm, layers = _worn(bm, layers, soft * small * .022, small, mark=True)      # a block is convex, so its edges are worn off it before the joining: a bevel of the joined rock folds
@@ -606,7 +617,7 @@ def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevi
         bmesh.ops.translate(bm, vec=(0, 0, -small * .004), verts=bm.verts[:])      # a little into the ground: the bases are cut off after the joining, which tears where they lie in one plane
         tmp = bpy.data.meshes.new('boulder block'); bm.to_mesh(tmp); bm.free(); part = bpy.data.objects.new(tmp.name, tmp); bpy.context.scene.collection.objects.link(part); made.append(part)
     if lean:                                                # the whole stack has settled to one side, so that no bed of it lies level
-        way = sunward + np.random.default_rng((seed * 977 + 5) % 2**63).uniform(-.5, .5); R = Matrix.Rotation(math.radians(lean), 4, (-math.sin(way), math.cos(way), 0))      # toward the sun: its side overhangs, and the foot stays in shade
+        R = Matrix.Rotation(math.radians(lean), 4, (-math.sin(way), math.cos(way), 0))      # toward `way`: that side overhangs
         foot = [[v.index for v in part.data.vertices if v.co.z < small * .002] for part in made]
         for part in made: part.data.transform(R)
         drop = max(part.data.vertices[i].co.z for part, low in zip(made, foot) for i in low) + small * .004
@@ -631,14 +642,15 @@ def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevi
     return bm, rng
 
 
-def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='boulder', material=None, detail=1.0, on=None, tufts=True, soft=1.0, flakes=.5, lean=3.0, tilt=1.0):
+def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='boulder', material=None, detail=1.0, on=None, tufts=True, soft=1.0, flakes=.5, lean=2.0, tilt=1.0, lean_to=None):
     """A large rock: a few cut blocks of different heights joined into one solid, as the film builds its rocks. Every facet is one
     flat face of the mesh and every edge a real edge, so light, shadow and paint all fall where the shape is: a facet has one tone and
     one shading, the crevice where two blocks meet is a dark line, and the worn outer edges are pale. Use it for what stands over knee
     height; land.rock is for stones. size: width, depth and height in metres. blocks: how many are joined. cuts: planes through each.
     chisel: 0 none, 1 many corners and edges broken off. tufts: the moss is real cushions with grass in them; False paints it on. soft: how worn the edges are, 0 leaves them sharp and unmarked. detail: how
     round the uncut parts are (.5, 1 or 2). moss: 0 none, 1 thick. flakes: 0 none, 1 many: shallow second cuts at two depths. lean:
-    degrees (0 to 20) the whole stack has settled, toward the sun, so that nothing in it is level. on, tilt: a ground to stand on, as for rock.
+    degrees (0 to 20) the whole stack has settled, so that nothing in it is level. lean_to: the way it settles, as a direction in the
+    scene, such as the sun's (the foot then stays in shade); None: a way from the seed, turned with the boulder. on, tilt: a ground to stand on, as for rock.
     Attributes for the paint: 'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'across', 'moss'. A few hundred faces. The skin is one closed
     solid without slivers: a build that is not (a loose block, a tear) is built again with the blocks drawn closer, and one that never
     closes raises by its seed. Slabs thinner than about a sixth of their length are not promised: a few raise, and a few come out with
@@ -651,10 +663,13 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
     blocks = _number('blocks', blocks, 1, 12, whole=True); cuts = _number('cuts', cuts, 0, whole=True); seed = _number('seed', seed, whole=True); chisel = _number('chisel', chisel, 0, 1); moss = _number('moss', moss, 0, 1); detail = _number('detail', detail, .2, 3); soft = _number('soft', soft, 0, 5); flakes = _number('flakes', flakes, 0, 1); lean = _number('lean', lean, 0, 20); tilt = _number('tilt', tilt, 0, 1)
     small = float(min(size)); pull = 1.0; crevices = True
-    lamp = next((x for x in bpy.context.scene.objects if x.get('land sun') and x.type == 'LIGHT' and x.data.type == 'SUN'), None); bpy.context.view_layer.update()
-    to_sun = lamp.matrix_world.col[2] if lamp else (-.6, -.4, .7); sunward = math.atan2(to_sun[1], to_sun[0]) - math.radians(turn)      # the direction of the sun, as the boulder sees it before it is turned
+    if lean_to is None: way = np.random.default_rng((seed * 977 + 5) % 2**63).uniform(0, 2 * math.pi)      # from the seed, in the boulder's own frame: neither the light nor turn= changes the stone
+    else:
+        to = _numbers('lean_to (a direction in the scene)', tuple(lean_to)[:2], 2)
+        if math.hypot(*to) < 1e-6: raise ValueError(f'lean_to={lean_to!r}: a direction with an x or a y')
+        way = math.atan2(to[1], to[0]) - math.radians(turn)
     for attempt in range(16):                                # almost every seed is sound at once; the rest are built again, never handed out torn
-        bm, rng = _blocks(size, blocks, cuts, chisel, detail, soft * (1 - .04 * max(attempt - 3, 0)), seed, pull, attempt, crevices, flakes, lean, sunward); bad = _flawed(bm, small, 1)
+        bm, rng = _blocks(size, blocks, cuts, chisel, detail, soft * (1 - .04 * max(attempt - 3, 0)), seed, pull, attempt, crevices, flakes, lean, way); bad = _flawed(bm, small, 1)
         if not bad: break
         bm.free()
         if 'parts' in bad: pull *= .85
@@ -662,15 +677,17 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     else: raise ValueError(f'boulder(size={tuple(float(x) for x in size)}, seed={seed}, soft={soft}) did not close ({bad}): take another seed')
     for f in bm.faces: f.smooth = True
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.update(); m = len(me.polygons); n = len(me.vertices); kind = np.empty(m, np.int32); me.attributes['strip'].data.foreach_get('value', kind); was = np.empty(m, np.int32); me.attributes['cut'].data.foreach_get('value', was)
+    which = np.empty(m, np.int32); me.attributes['stone'].data.foreach_get('value', which)
     for key in ('strip', 'cut', 'stone'): me.attributes.remove(me.attributes[key])
     area = np.empty(m, np.float32); me.polygons.foreach_get('area', area); fn = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', fn); fn = fn.reshape(-1, 3); fc = np.empty(m * 3, np.float32); me.polygons.foreach_get('center', fc); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); tot = np.empty(m, np.int32); me.polygons.foreach_get('loop_total', tot)
     facet, vn = _skin(me, small, kind, was); own = np.repeat(np.arange(m), tot)
     rnd = np.zeros((n, 3)); np.add.at(rnd, lv, np.repeat(fn * area[:, None], tot, 0)); rnd = unit(rnd)      # what no cut touched stays round, and is lit as round
     rim = {k for i in np.flatnonzero(facet) for k in me.polygons[int(i)].edge_keys}; had = [e.use_edge_sharp for e in me.edges]; (me.attributes.get('sharp_edge') or me.attributes.new('sharp_edge', 'BOOLEAN', 'EDGE')).data.foreach_set('value', [h or e.key in rim for h, e in zip(had, me.edges)])      # a facet's corners are its own, or a sliver of one cannot hold its normal
     me.normals_split_custom_set(np.where(facet[own][:, None], fn[own], np.where((kind[own] == 0)[:, None], rnd[lv], vn[lv])).tolist())      # a facet is lit as exactly the flat face it is; only the narrow strips turn from one facet to the next
-    plane = (np.round(fn * 9).astype(np.int64) * (73, 179, 283)).sum(1); far = np.round((fn * fc.reshape(-1, 3)).sum(1) * 8 / small).astype(np.int64); light = _hash(plane, far, seed)
-    _marks(me, size, seed)
-    _value(me, 'tone', np.where(facet, np.clip(.5 + (light - .5) + .25 * fn[:, 2], 0, 1), .6), 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _value(me, 'worn', kind == 2, 'FACE')      # one tone to a facet; slivers share one
+    number, block = was.astype(np.int64), which.astype(np.int64); light = _hash(number, block, seed)      # by the number of the cut, never by where the lean has turned it
+    level = fn @ np.array(Matrix.Rotation(math.radians(lean), 3, (-math.sin(way), math.cos(way), 0)))      # as it faced before the stack leaned
+    _marks(me, size, seed); _value(me, 'lot', np.where(facet, .01 + .99 * _hash(number, block, seed + 7), 0), 'FACE')
+    _value(me, 'tone', np.where(facet, np.clip(.5 + (light - .5) + .38 * level[:, 2], 0, 1), .6), 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _value(me, 'worn', kind == 2, 'FACE')      # one tone to a facet; slivers share one
     V = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float)
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = Vector(at); o.rotation_euler.z = math.radians(turn); o['land'] = 'boulder'
     if on is not None:                                      # first it stands and leans, then it is said what looks up

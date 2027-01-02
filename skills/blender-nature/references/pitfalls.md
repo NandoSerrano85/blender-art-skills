@@ -70,6 +70,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A crown lit from another side than the ground | A toon material reads `toon.light`, not `land.sun` | `toon.light` with the same direction, without `cast=True` | eye |
 | Grass on the path | `flora.cover` was not given the path | `avoid=land.keep_off(ground)`, asked for after the ground is scaled or turned | eye |
 | The meadow glows white in a .glb, or the path is gone | A file cannot hold the paint; `tree.plain` gives one flat colour | Keep it in Blender, or bake (blender-textures) | eye |
+| A blue hole in a lit face of a rock | Noise disturbed the normal of a face the light only grazes | Tear only what the light does not light evenly | eye |
+| The same seed gives another rock after the sun moved | The shape read the scene's light | Shape from the seed alone; a direction is an argument (`lean_to=`) | eye |
 | `land.rock` or `land.boulder` says it did not close | A few seeds and sizes leave a tear that no rebuild mends | Take another `seed` | `land.rock`, `land.boulder` |
 | A hole, slivers or loose pieces in a drawn rock | It was edited or cut after it was made | Make it again, or merge by distance and fill the holes | `nature_check.meadow` |
 
