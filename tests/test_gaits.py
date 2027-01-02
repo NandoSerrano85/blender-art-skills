@@ -1,5 +1,5 @@
 """blender-character-animation: the walk, jog and sprint computed from their tables (paces.py) hold on the kit's bodies, and gait_notes catches a clip that does not."""
-SECONDS = 180
+SECONDS = 260
 import atexit, contextlib, io, math, os, re, shutil, tempfile
 from harness import case, expect, near, between, flagged, main, use, reset, metric
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation')
@@ -92,15 +92,15 @@ def _():
             side.append((p[0], (p[1] - p[0]) * way / h, ahead))
         near((side[0][0] - side[1][0]).length, 0, 1e-4, f'position at {what}')
         near((side[0][1] - side[1][1]).length / C.stride, 0, .08, f'speed at {what}, strides a cycle')
-    h, L = .002, 1 - C.d; e = h / L                       # the accelerations, of the ankle against its hip and of its height: the swing's side against the standing leg's
+    h, L = .002, 1 - C.d; fine = .0005; e = fine / L                       # the accelerations, of the ankle against its hip and of its height: the swing's side against the standing leg's
     for t0, way, f0, back, what in ((0, 1, C.d, -1, 'push-off'), (1, -1, 0.0, 1, 'contact')):
         stance = [C.seen('.L', f0 + back * h * i) for i in range(4)]
         swing = []
         for i in range(4):
             at = C.through('.L', t0 + way * e * i)[1]; swing.append(((at - C.hip('.L', C.d + (t0 + way * e * i) * L)).dot(C.p.ahead), at.z))
-        second = lambda y, j: (2 * y[0][j] - 5 * y[1][j] + 4 * y[2][j] - y[3][j]) / h ** 2
+        second = lambda y, j, step: (2 * y[0][j] - 5 * y[1][j] + 4 * y[2][j] - y[3][j]) / step ** 2
         for j, name in ((0, 'ahead'), (1, 'height')):
-            near(second(swing, j), second(stance, j), .05 * abs(second(stance, j)) + 1.0, f'acceleration of the ankle\'s {name} at {what}')
+            near(second(swing, j, fine), second(stance, j, h), .05 * abs(second(stance, j, h)) + 1.0, f'acceleration of the ankle\'s {name} at {what}')
 
 
 @case('gait: the sole is never under the floor, and the knee never pops, on the adult and the chibi')
@@ -443,6 +443,23 @@ def _():
     _, rig = figure(fps=60); rig.scale = (2, 2, 2); bpy.context.view_layer.update(); w, _ = quiet(m.gait, rig, 'jog', travel=True); act = rig.animation_data.action
     for k_ in [k_ for k_ in act.keys() if k_ != 'clip']: del act[k_]
     n = m.gait_notes(rig, w['start'], w['end'], quiet=True); expect(n['drift'] < .002, f'an unmarked jog drifts {n["drift"]:.4f} m: its landings are read as standing')
+
+
+def bare(height, heads):
+    """The kit's bones with no skin: its soles are then read off the bones, and the legs count as a little shorter."""
+    reset(); return m.rig('rig', f.body(height, heads).bones)
+
+
+@case('gait: no speed inside a range a pace names gives more than a note: both ends and 93 % at 24, 30, 50 and 60 frames a second')
+def _():
+    for who in ((1.7, 7.5), (.9, 3.4)):
+        for fps in (24, 30, 50, 60):
+            for pace in ('walk', 'jog', 'sprint'):
+                rig = bare(*who); bpy.context.scene.render.fps = fps; lo, hi = taken(rig, pace)[-1]
+                for v in (lo, round(lo + .93 * (hi - lo), 3), hi):
+                    quiet(m.gait, rig, pace, speed=v); sound(rig, f'{who} without a skin, {fps} fps, {pace} at {v}')
+    rig = bare(1.0, 3); bpy.context.scene.render.fps = 30; v = taken(rig, 'walk')[0][0]                       # the slowest walk of a chibi, where a lift let go at once jerks the ankle
+    quiet(m.gait, rig, 'walk', speed=v); sound(rig, f'3 heads without a skin, 30 fps, walk at {v}')
 
 
 if __name__ == '__main__': main()

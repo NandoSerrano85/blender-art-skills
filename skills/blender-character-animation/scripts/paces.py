@@ -69,7 +69,7 @@ LANDINGS = (.15, .21, .27, .33, .40)      # of the swing: the time before a land
 SOFT = .75            # changes the ankle's speed by less than this share of the speed of travel in one frame is taken (few frames need longer)
 STRAIGHT_OFF = STRAIGHTER      # degrees: how much straighter than it leaves the knee may go just after the toes leave
 HEADS = .29           # a figure whose foot is this much longer for its leg than a grown one's is under about 3 heads, where the gaits are not sound
-BACK = (39.5, 41.8)   # degrees the thigh of a swinging leg trails before it is held back, and what it does not pass (a hip goes back 42 at most)
+BACK = (39.0, 41.5)   # degrees the thigh of a swinging leg trails before it is held back, and what it does not pass (a hip goes back 42 at most)
 TOES_UP = (38, 47)    # the same for an ankle bent up (48 at most)
 MOST_LIFT = .18       # of the leg: the most a swinging ankle is raised to get the sole over the floor
 
@@ -203,7 +203,19 @@ class _Cycle:
                 Z = min(Z, at.z + math.sqrt(room) - h.z - self.A * math.cos(4 * math.pi * (self.own(s, f) - self.high)))
         self.Z = Z; bend = min(max(self.knee(s, self.d * i / 20) for i in range(4, 14)) for s in ('.L', '.R'))
         if bend > T['most']: self.short = f'to reach that far the standing knee would bend {bend:.0f} degrees, and {T["most"]} is the most of this pace'
+        else:
+            up = self._ankle_up()
+            if up > joints.LIMITS['ankle']['bend up'][1] - .5: self.short = f'the standing ankle would bend up {up:.0f} degrees, and {joints.LIMITS["ankle"]["bend up"][1]} is the most an ankle does'
         return Z
+
+    def _ankle_up(self):
+        """The most a standing ankle bends up, measured as joints.check measures it."""
+        b, g, p, most = self.b, self.g, self.p, 0.0
+        for i in range(21):
+            f = self.d * i / 20; hips = self.pelvis(f); move = self.line + self.sway(f) + p.up * self.z(f) - self.free - hips @ (self.mid - self.free); q, at = self.stood('.L', f)
+            v = at - (b.head[g['hips']] + move + hips @ (b.hip['.L'] - b.head[g['hips']])); turns = b.leg('.L', hips, move, at, q, p.ahead * -v.z + p.up * v.dot(p.ahead))[0]
+            if 'foot.L' in g: most = max(most, joints._measure(p, 'ankle', '.L', turns[g['foot.L']])['bend up'])
+        return most
 
     # ---------------- the swinging leg
     def seen(self, s, f):
@@ -255,8 +267,9 @@ class _Cycle:
         return C, toes, lift
 
     def _raised(self, t):
-        """Where in the swing a sole that would scrape is lifted: all of it but the two ends."""
-        return _s5(t / .15) * _s5((1 - t) / .15)
+        """Where in the swing a sole that would scrape is lifted: all of it but the two ends. Before a landing on a short leg the lift is let go over twice
+        as long, or the ankle comes down with a jerk on a slow walk."""
+        return _s5(t / .15) * _s5((1 - t) / (.15 + .15 * min(1.0, max(0.0, 10 * (self.stubby - .05)))))
 
     def _carried(self, q):
         """How far the standing leg's acceleration takes the swinging ankle. On a short leg with a long foot it would carry it further than the leg is
@@ -283,15 +296,11 @@ class _Cycle:
             if w > 0: ahead_ += w * (x[0] + tau * x[1] + self._carried(.5 * tau * tau * x[2]) - ahead_); up += w * (z[0] + tau * z[1] + self._carried(.5 * tau * tau * z[2]) - up)
         at = p.ahead * (hip.dot(p.ahead) + ahead_) + p.left * (self.lat[s] + self.line.dot(p.left) + C['aside'](t))
         at.z = up
-        v = at - hip; far = v.length
+        v = at - hip; v -= p.left * v.dot(p.left); far = v.length        # in the plane of travel, as the knee angles are read (leg_angles)
         if t < .5: floor, more, edge = C['knee'].knots[0][0], STRAIGHT_OFF, 1.0          # from the moment the toes leave: at that moment the leg is as long as it stands, so nothing jumps
         else: floor, more, edge = least, STRAIGHTER, _s5((1 - t) / .02)
         soft, most = self.span(floor), self.span(max(0.0, floor - more)) - self.span(floor)
-        if far > soft and most > 0: at = hip + v * (1 + ((soft + most * math.tanh((far - soft) / most)) / far - 1) * edge)      # tanh: it sets in with no step in speed or acceleration
-        back = -self.leg_angles(hip, at)[0]
-        if back > BACK[0]:                                       # the thigh trails no further than a hip goes back: the whole leg is turned forward, its knee kept
-            v = at - hip; x, y = v.dot(p.ahead), v.z; turn = math.radians(back - _eased(back, *BACK)) * _s5(t / .04) * _s5((1 - t) / .04)
-            at += p.ahead * (x * math.cos(turn) - y * math.sin(turn) - x) + p.up * (x * math.sin(turn) + y * math.cos(turn) - y)
+        if far > soft and most > 0: at = at + v * (((soft + most * math.tanh((far - soft) / most)) / far - 1) * edge)      # tanh: it sets in with no step in speed or acceleration
         at.z += lift[0] * self._raised(t)                        # (only a sole that would scrape is lifted past that)
         shin = self.leg_angles(hip, at); shin = shin[0] - shin[1]
         loose = C['pitch'](t) - shin; bent = loose + (_eased(_eased(loose, *(u + 60 * self.stubby for u in UP)), *DOWN) - loose) * inside      # and the foot goes with the shin as far as an ankle does not
@@ -314,7 +323,17 @@ class _Cycle:
         for s in ('.L', '.R'):
             q, at, toes = self.foot(s, f if s == '.L' else f + .5)
             v = at - (b.head[g['hips']] + move + hips @ (b.hip[s] - b.head[g['hips']])); way = p.ahead * -v.z + p.up * v.dot(p.ahead)      # the knee folds to the front of the line from hip to ankle, also where that line is all but level behind
-            d, _, gap = b.leg(s, hips, move, at, q, way); turns.update(d); short = max(short, gap)
+            d, _, gap = b.leg(s, hips, move, at, q, way)
+            own = (f if s == '.L' else f + .5) % 1
+            if own > self.d:                                    # the swinging thigh trails no further than a hip goes back, measured against the pelvis as joints.check measures it
+                hip = b.head[g['hips']] + move + hips @ (b.hip[s] - b.head[g['hips']]); thigh = (b.head[g['shin' + s]] - b.hip[s]).normalized(); t = (own - self.d) / (1 - self.d)
+                for _ in range(3):
+                    back = math.degrees(math.asin(max(-1.0, min(1.0, -(d[g['leg' + s]] @ thigh).dot(p.ahead)))))
+                    if back <= BACK[0]: break
+                    turn = math.radians(back - _eased(back, *BACK)) * _s5(t / .04) * _s5((1 - t) / .04); v = at - hip; x, y = v.dot(p.ahead), v.z      # the whole leg is turned forward about the hip, its knee kept
+                    at = at + p.ahead * (x * math.cos(turn) - y * math.sin(turn) - x) + p.up * (x * math.sin(turn) + y * math.cos(turn) - y)
+                    v = at - hip; way = p.ahead * -v.z + p.up * v.dot(p.ahead); d, _, gap = b.leg(s, hips, move, at, q, way)
+            turns.update(d); short = max(short, gap)
             if 'toe' + s in g: turns[g['toe' + s]] = Quaternion(p.left, math.radians(-toes))
         lean, head = T['lean']; two = g['spine'] != g['chest']
         def trunk(link):
