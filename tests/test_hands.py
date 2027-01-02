@@ -76,23 +76,42 @@ def lies(rig, side, pose):
     middle knuckles, and the bends of its two joints in degrees."""
     V, _, _, wrist, along, _, _, long = posed(rig, side); P = rig.pose.bones; tip = P[f'thumb 3.{side}'].tail
     def off(a, b): return (tip - a.lerp(b, max(0, min(1, (tip - a).dot(b - a) / (b - a).length_squared)))).length
-    two = ('index', 'middle') if pose == 'fist' else ('middle', 'ring')
+    two = ('index', 'middle')
     d = [P[f'thumb {k}.{side}'].tail - P[f'thumb {k}.{side}'].head for k in (1, 2, 3)]
     return (min(off(P[f'{f} 2.{side}'].head, P[f'{f} 2.{side}'].tail) for f in two) / long, max((tip - P[f'{f} 2.{side}'].head).dot(along) for f in two) / long,
             [math.degrees(d[i].angle(d[i + 1])) for i in (0, 1)])
 
 
-@case('a fist and a pointing hand are closed: no light through them from the thumb side, and the thumb lies on the fingers inside their outline')
+def tips(rig, side):
+    """How far the last bone's skin of each finger stands in front of the palm, in millimetres; below zero it has passed into it."""
+    V, F, of, _, _, _, back, _ = posed(rig, side); hand = 'hand.' + side
+    palm = BVHTree.FromPolygons(V, [q for q in F if all(of[i] == hand for i in q)]); out = {}
+    for f in hands.FINGERS:
+        far = []
+        for p, n in zip(V, of):
+            if n != f'{f} 3.{side}': continue
+            front = palm.ray_cast(p - back * 1e-5, -back, .06)
+            if front[0] is not None: far.append(-front[3])
+            else:
+                hit = palm.ray_cast(p, back, .2)
+                if hit[0] is not None: far.append(hit[3])
+        if far: out[f] = min(far) * 1000
+    return out
+
+
+@case('a fist and a pointing hand are closed: the fingertips on the palm and not into it, no light through from the thumb side, the thumb lying on the fingers')
 def _():
     _, rig = built(); out = far = 0.0
     for side in 'LR':
         for pose in ('fist', 'point'):
             m.hand(rig, side, pose, frame=None); through = windows(rig, side); past = beak(rig, side); off, above, bent = lies(rig, side, pose); out = max(out, past); far = max(far, off)
+            gap = tips(rig, side); gap = {f: gap[f] for f in hands.FINGERS if pose == 'fist' or f != 'index'}
+            expect(len(gap) == (4 if pose == 'fist' else 3) and all(-1.5 < v < 3 for v in gap.values()), f'{pose} {side}: the fingertips stand {", ".join(f"{f} {v:.1f}" for f, v in gap.items())} mm from the palm')
             expect(not through, f'{pose} {side}: light comes through at {through} places')
             expect(past < .05, f'{pose} {side}: the thumb reaches {past:.3f} of the hand past the outline of the fingers')
             expect(off < .08, f'{pose} {side}: the tip of the thumb is {off:.3f} of the hand from the middle bones of the fingers')
             expect(above < 0, f'{pose} {side}: the tip of the thumb stands {above:.3f} of the hand above the middle knuckles')
-            expect(25 < bent[0] < 55 and 35 < bent[1] < 65, f'{pose} {side}: the thumb is bent {bent[0]:.0f} and {bent[1]:.0f} degrees at its two joints')
+            expect(45 < bent[0] < 60 and 70 < bent[1] < 85, f'{pose} {side}: the thumb is bent {bent[0]:.0f} and {bent[1]:.0f} degrees at its two joints')
     metric('fist: thumb past the outline of the fingers, share of the hand', out, 'lower'); metric('fist: thumb tip from the middle bones, share of the hand', far, 'lower')
 
 

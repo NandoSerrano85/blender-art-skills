@@ -1160,6 +1160,12 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
         ends['hand.' + n] = ends['middle']; base = (V[T1[0]] + V[a2t] + V[a2b] + V[B1[0]]) / 4; d = (D * .72 + f * .62 - up * .30).normalized(); u = (D - d * D.dot(d)).normalized()
         a = finger('thumb', [T1[0], a2t, a2b, B1[0]], ((-1, 1), (1, 1), (1, -1), (-1, -1)), base, d, u, (fr * 1.12, min(fr * 1.12, ht)), .40, (-.35, .36, .68), me_, [3], root=f); quad(T0[0], T1[0], a[0], a[3]); quad(T0[0], a[3], B1[0], B0[0])
         h, t, p = more['thumb 1.' + n]; more['thumb 1.' + n] = (h - (up * .12 + D * .03) * L, t, p)      # the thumb turns about its root deep in the ball, low by the wrist
+        beside = {}
+        for q in F:
+            for x, y in zip(q, q[1:] + q[:1]): beside.setdefault(x, set()).add(y); beside.setdefault(y, set()).add(x)
+        ball = {T0[0], B0[0], T1[0], B1[0], a2t, a2b, T1[1], B1[1]}
+        for _ in range(RELAX):                                     # the long quads between the wrist and the thumb fold into sharp creases until the ball is eased
+            for i, p in {i: sum((V[j] for j in beside[i]), Vector()) / len(beside[i]) for i in ball}.items(): V[i] = V[i].lerp(p, .5)
 
     def limb(first, P, start, side=None):
         """Rings along the joints P, from `start` beyond the first: three at each joint between, closer ones where the limb is long. side: 'L' or 'R' ends it in a hand with fingers."""
@@ -1261,6 +1267,7 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
 
 
 # The fingers are laid flat, with rings that do not run into each other, and bound as they hang: (bend at each joint, degrees), index to little.
+RELAX = 6                                                   # passes that ease the skin of the thumb's ball
 _CURL = {'index': (8, 12, 6), 'middle': (10, 14, 7), 'ring': (12, 15, 8), 'little': (13, 16, 8)}
 
 

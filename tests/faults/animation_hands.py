@@ -10,11 +10,13 @@ SIZES = 'hands of wrong proportions are reported'
 
 FIXES = [
     ('hands: a fist is folded shut', HA,
-     "_FIST = [(1, 72, 120, 92, 0), (0, 75, 122, 92, 0),", "_FIST = [(1, 45, 60, 40, 0), (0, 45, 60, 40, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
-    ('hands: the thumb of a fist stays inside the outline of the fingers', HA,
-     "c += 30 * max(0, (q - h.wrist).dot(-h.back) + rt * (1.15, 1.0, .8)[i] - front - OUT * h.long) / h.long", "pass", 'test_hands', 'a fist and a pointing hand are closed'),
-    ('hands: the thumb of a fist lies on the fingers, not over their top', HA,
-     "c += 20 * max(0, (q - h.wrist).dot(h.along) + rt * .5 - top) / h.long", "pass", 'test_hands', 'a fist and a pointing hand are closed'),
+     "_FIST = [(1, 85, 102, 70, 0), (0, 90, 108, 65, 0),", "_FIST = [(1, 45, 60, 40, 0), (0, 45, 60, 40, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
+    ('hands: the fingertips of a fist reach the palm', HA,
+     "_FIST = [(1, 85, 102, 70, 0),", "_FIST = [(1, 85, 80, 70, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
+    ('hands: the fingertips of a fist do not pass into the palm', HA,
+     "(0, 90, 108, 65, 0), (-1, 89,", "(0, 90, 122, 92, 0), (-1, 89,", 'test_hands', 'a fist and a pointing hand are closed'),
+    ('hands: the thumb of a fist lies on the fingers', HA,
+     "_OVER = [(.83, .38, -.41), (.58, -.48, -.66), (-.50, -.86, -.09)]", "_OVER = [(.72, .58, -.38), (.86, .30, -.41), (.90, .14, -.41)]", 'test_hands', 'a fist and a pointing hand are closed'),
     ('hands: a finger that stands off the held thing is reported', RC,
      "if gap.get(f, 0) > near:", "if False:", 'test_hands', GRIP_CASE),
     ('hands: a part of the hand inside the held thing is reported', RC,
