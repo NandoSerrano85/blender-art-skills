@@ -236,6 +236,34 @@ def _form(form):
     return {k: float(given.get(k, 0 if k == 'fill' else 1)) for k in FORM}
 
 
+def _set(rows, face, line=None, form=None):
+    """A head written in millimetres of a head 240 mm high, as the arguments of Head.from_cuts."""
+    mm = 1 / 240; lengths = ('eye_x', 'eye_z', 'eye_width', 'eye_height', 'nose_z', 'mouth_z', 'brow_height')
+    return {'rows': [(*(v * mm for v in r[:5]), r[5]) for r in rows], 'face': {k: v * mm if k in lengths else v for k, v in face.items()},
+            'profile': None if line is None else [tuple(v * mm for v in q) for q in line], 'form': form}
+
+
+# Two whole heads to start from, Head.from_cuts(**CUTS['young']); neither is a default. Every number is set by eye, on renders: none is
+# measured from a drawing or a person (research_notes/Anime head from cuts). 'grown': long lower face, low wide eyes. 'young': taller eyes,
+# shorter rounder chin, fuller cheek, a forehead that leans back, its own side line.
+# rows: z, half width, front, back, widest place, exponent. Side line: y, z, width.
+CUTS = {
+    'grown': _set(
+        [(0, 3, 80, -70, -74, 2.3), (5, 15, 86, -59, -65, 2.3), (30, 46, 92, -5, -40, 2.35), (62, 66, 94, 47, -15, 2.35), (92, 76, 96, 80, 1, 2.8),
+         (122, 83, 99, 99, 10, 2.35), (140, 86, 101, 104, 13, 2.35), (160, 87, 99, 105, 15, 2.35), (180, 85, 93, 101, 16, 2.35), (199, 79, 83, 91, 16, 2.35),
+         (214, 68, 69, 78, 16, 2.35), (226, 53, 51, 64, 15, 2.35), (234, 37, 33, 49, 13, 2.35), (238, 23, 19, 35, 12, 2.35), (240, 3, -6, 12, 8, 2.35)],
+        {'eye_x': 40, 'eye_z': 92, 'eye_width': 42, 'eye_height': 27, 'nose_z': 61, 'mouth_z': 33, 'mouth_width': .07, 'brow_height': 34}),
+    'young': _set(
+        [(0, 7, 80, -70, -74, 2.3), (5, 24, 86, -59, -64, 2.3), (28, 50, 92, -5, -40, 2.35), (58, 67, 94, 47, -15, 2.35), (87, 75, 96, 80, 1, 2.8),
+         (118, 83, 97, 99, 10, 2.35), (140, 86, 96, 104, 13, 2.35), (160, 87, 92, 105, 15, 2.35), (180, 85, 85, 101, 16, 2.35), (199, 79, 75, 91, 16, 2.35),
+         (214, 68, 62, 78, 16, 2.35), (226, 53, 46, 64, 15, 2.35), (234, 37, 30, 49, 13, 2.35), (238, 23, 18, 35, 12, 2.35), (240, 3, -6, 12, 8, 2.35)],
+        {'eye_x': 40, 'eye_z': 88, 'eye_width': 42, 'eye_height': 42, 'nose_z': 57.7, 'mouth_z': 30, 'mouth_width': .068, 'brow_height': 32.4},
+        [(-92, 9, 22), (-93.5, 12, 22), (-93, 19, 19), (-98, 26, 15), (-95.8, 30.5, 13), (-100, 35.5, 13), (-96, 43, 11), (-95.5, 49, 10),
+         (-100.5, 54, 9), (-106, 58.5, 8), (-103, 63.5, 8), (-99.8, 71, 9), (-97, 82, 10), (-94.5, 94, 11), (-96.5, 105, 14)],
+        {'fill': 1, 'hollow': 1.3, 'cheek': 1.45}),
+}
+
+
 class Head:
     """An illustrated head: big cranium, small chin, flat face planes, and the shallow eye sockets that make drawn eyes sit in the face.
     jaw 0 is a sharp chin, 1 a square one. cheeks widens the lower face (young, cute). nose is the size of the tip. Realistic heads need
@@ -365,9 +393,10 @@ class Head:
         ax = abs(x); bell = lambda *t: math.exp(-sum(v * v for v in t)); soft = lambda *t: math.exp(-sum(v * v for v in t) ** 2)
         ease = lambda t: (t := max(0.0, min(1.0, t))) * t * (3 - 2 * t)
         top = ez + eh / 2 + .060                                                 # where a drawn brow lies
-        y = .012 * K['brow'] * bell((z - top - .004) / .058) * ease((ex + ew * .6 - ax) / .14 + .5)
+        soft_ = .5 + .5 * ease(ax / max(ex, .02))                     # softest in the middle, over the nose
+        y = .012 * K['brow'] * soft_ * bell((z - top - .004) / (.095 if z < top + .004 else .065)) * ease((ex + ew * .6 - ax) / .14 + .5)
         u = max(-1.0, min(1.0, (ax - ex) / (ew / 2)))                            # -1 the inner corner, 1 the outer
-        y -= K['hollow'] * (.031 + .012 * u) * bell((ax - ex) / (ew * .66), (z - ez + .004) / (eh * .5 + .030))
+        y -= K['hollow'] * (.031 + .012 * u) * bell((ax - ex) / (ew * .66), (z - ez + .004) / (eh * .5 + (.065 if z > ez else .030)))
         y -= .008 * K['bridge'] * bell(x / .05, (z - ez - .020) / .040)          # in at the top of the nose
         # the bridge: from nothing above the eyes, out and down to the tip, and back under it
         t = (ez + .06 - z) / max(ez + .06 - nz, .02)

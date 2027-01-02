@@ -5,7 +5,7 @@ SECONDS = 60
 import json, math, os
 from harness import HERE, case, expect, near, flagged, reset, out, main, use
 use('blender-character-modeling', 'blender-cel-shading')
-import bpy
+import bpy, bmesh
 from mathutils import Vector
 import figure as f, figure_check as fc, mesh_check, toon
 from make_head_main import BUILDS, measure
@@ -331,6 +331,21 @@ def _():
     co = {tuple(v.co) for v in h.mesh.data.vertices}
     odd = [c for c in co if (-c[0], c[1], c[2]) not in co]
     expect(not odd, f'{len(odd)} points have no mirrored point, such as {odd[:1]}')
+
+
+
+@case('the two named heads build whole, mirrored, with form between brows and mouth and no sharp fold at the nose')
+def _():
+    expect(sorted(f.CUTS) == ['grown', 'young'], f'the sets are {sorted(f.CUTS)}')
+    for name, given in f.CUTS.items():
+        reset(); h = f.Head.from_cuts(**given); m = {k: bpy.data.materials.new(k) for k in MATS}
+        r = fc.face(h, f.eyes(h, m) + f.mouth(h, m), table='anime', quiet=True)
+        expect(r['table']['relief'] >= .011, f'{name}: relief {r["table"]["relief"]:.4f}')
+        expect(not [n for n in r['notes'] if n.startswith('must')], f'{name}: {r["notes"]}')
+        co = {tuple(v.co) for v in h.mesh.data.vertices}; expect(all((-x, y, z) in co for x, y, z in co), f'{name}: not mirrored')
+        bm = bmesh.new(); bm.from_mesh(h.mesh.data); bm.normal_update()
+        fold = max(math.degrees(e.calc_face_angle(0)) for e in bm.edges if len(e.link_faces) == 2 and (lambda p: abs(p.x) < .09 and p.y < -.25 and .18 < p.z < .34)((e.verts[0].co + e.verts[1].co) / 2 / h.size))
+        expect(fold < 60, f'{name}: a fold of {fold:.0f} degrees at the nose'); bm.free()
 
 
 main()
