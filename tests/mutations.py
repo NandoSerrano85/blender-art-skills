@@ -8588,6 +8588,15 @@ FIXES = [
     ('the walls reach the ceiling: no slit for the light', [H + 'house.py'],
      "if not hole(w, x, (a + b) / 2): m.cell(foot, a, b, mats_((a + b) / 2))", "if not hole(w, x, (a + b) / 2): m.cell(foot, a, b - .008, mats_((a + b) / 2))",
      'test_architecture', 'black inside'),
+    ('drawn brick hints at joints instead of drawing every one', [H + 'house.py'],
+     "while mine.sum() < share * nx * ny:", "while mine.sum() < .9 * nx * ny:",
+     'test_architecture', 'drawn brick and tile'),
+    ('a knee wall stands over the top floor', [H + 'house.py'],
+     "return self.storey * self.storeys + self.knee", "return self.storey * self.storeys",
+     'test_architecture', 'a knee wall'),
+    ('a valley has lead in it', [H + 'house.py'],
+     "elif fall < -.05 and other_way < -.05:", "elif False:",
+     'test_architecture', 'the roof is finished'),
 ]
 
 

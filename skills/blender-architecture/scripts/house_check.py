@@ -145,6 +145,9 @@ def openings(objs=None, slack=.05):
     """Openings that do not line up over the storeys: on one wall, a window over another whose middle and both sides miss it."""
     rows = {}; out = []
     for o in _parts(objs, 'frame'):
+        if o.get('house opening') == 'window' and o.get('house storey', 0) >= 1 and o.get('house sill', 1) < .8 - 1e-3:
+            out.append(note(f'{o.name} has its sill {o["house sill"] * 100:.0f} cm over an upper floor: a child falls from there if it opens',
+                            'a guard, a fixed light, or a sill of 80 cm and more', object=o.name, check='house_check.openings'))
         co = _world(o); axis = _along(co)
         if axis[0] < -1e-6 or (abs(axis[0]) <= 1e-6 and axis[1] < 0): axis = -axis
         a = co[:, :2] @ axis; face = co[:, :2] @ np.array((-axis[1], axis[0]))

@@ -16,6 +16,9 @@ No number is marked as read in the source. Check (S) against the document before
 | USA: riser at most, tread at least | 196 mm (7¾ in), 254 mm (10 in) | (S) [IRC] |
 | Guard (railing) height at a drop | 900 mm in England, 914 mm (36 in) in the USA | (S) [Bath], [IRC] |
 | Gap a sphere must not pass | 100 mm | (S) [Bath] |
+| Headroom over a stair | 2.0 m (less allowed in a loft conversion: 1.9 m) | (S) [appeal] England |
+| Guard at an upper balcony or landing | 1100 mm in dwellings, higher than a stair's 900 | (S) [guard] England, a secondary summary |
+| Guard at a window | wanted where the sill is under 800 mm | (S) [labc] England |
 | Steps of ours to a door | rise 150 mm, going 300 mm | (H) inside the rules above |
 
 ## Rooms, doors, windows
@@ -78,6 +81,9 @@ two slopes. A gable is wall carried up under the roof; a hip has none. This orde
 ## Sources
 - [K] https://assets.publishing.service.gov.uk/media/60d5bdcde90e07716f516cfd/Approved_Document_K.pdf
 - [Bath] https://buildingcontrol.bathnes.gov.uk/node/47
+- [appeal] https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/3011/Building_regulations_appeal_45-3-161.pdf
+- [guard] https://www.homebuilding.co.uk/structure/approved-document-k
+- [labc] https://members.labc.co.uk/sites/default/files/bca_guidance_note_16_guarding_to_windows_with_low_cills.pdf
 - [IRC] https://bsd.dli.mt.gov/_docs/Training/2021-IRC-Means-of-Egress-Thursday-AM.pdf and https://Austintexas.gov/sites/default/files/files/Development_Services/RES_ResidentialTechnicalReviewHandout.pdf
 - [NDSS] https://www.gov.uk/government/publications/technical-housing-standards-nationally-described-space-standard
 - [DB door] https://www.designingbuildings.co.uk/wiki/Door_size

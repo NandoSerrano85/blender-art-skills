@@ -1,6 +1,7 @@
-"""A cottage of two storeys from a plan (blender-architecture), pictured drawn and in daylight, with a 1.7 m figure beside the door.
+"""A house of two storeys from a plan (blender-architecture), pictured drawn and in daylight, with a 1.7 m figure beside the door; and a
+small cottage of one and a half storeys from the same builders, for the difference a plan makes.
 
-    python examples/cottage.py out_folder [drawn] [day] [room]      # all three without a choice; PCT=50 for half-size trials
+    python examples/cottage.py out_folder [drawn] [day] [room] [small]      # all four without a choice; PCT=50 for half-size trials
 
 `cottage()` is the plan itself; the tests read it from here."""
 import math, os, sys
@@ -27,6 +28,18 @@ def cottage():
     p.partition((5.5, 0), (5.5, 6.6)); p.door('p0', at=2.2, width=.96)
     p.roof('gable', pitch=45, overhang=.34, verge=.2)
     p.chimney(); p.chimney(at=(6.9, .8)); p.steps(); p.porch()
+    return p
+
+
+def small_cottage():
+    """Low eaves, a loft under a steep roof, thick walls, small windows: one and a half storeys."""
+    p = house.Plan([(0, 0), (7.4, 0), (7.4, 4.8), (0, 4.8)], storeys=1, storey=2.5, knee=1.35, wall=.45, walls='render')
+    p.door(0, at=2.9, width=.96, height=2.05)
+    p.window(0, at=1.3, width=.8, height=.9, sill=.9); p.window(0, at=5.5, width=1.15, height=.9, sill=.9)
+    for x in (1.3, 5.5): p.window(0, at=x, width=.85, height=.75, sill=.2, storey=1)
+    p.window(1, at=2.4, width=.8, height=.9, sill=.9); p.window(3, at=2.4, width=.7, height=.8, sill=1.0)
+    p.roof('gable', pitch=50, overhang=.25, verge=.25)
+    p.chimney(at=(6.5, 2.4), size=.6); p.steps(going=.3); p.porch(out=.8)
     return p
 
 
@@ -69,9 +82,9 @@ def render(path):
     bpy.context.scene.render.filepath = path; bpy.ops.render.render(write_still=True); print('saved', path)
 
 
-def build():
+def build(plan=cottage, at=FIGURE):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    made = house.build(cottage(), 'cottage'); figure(FIGURE)
+    made = house.build(plan(), 'cottage'); figure(at)
     return made
 
 
@@ -80,25 +93,30 @@ def day(folder):
     made = build(); ground((.09, .15, .035))
     studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=34, azimuth=-28, expose=.4)
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SPP', 48)); sc.cycles.use_denoising = True
+    glass = house.material('glass').node_tree.nodes['Principled BSDF']          # a little of the sky in the panes, or by day they are black holes
+    glass.inputs['Emission Color'].default_value = (.22, .36, .55, 1); glass.inputs['Emission Strength'].default_value = .22
     size(1200, 900)
     for name, view in VIEWS.items(): camera(*view); render(os.path.join(folder, f'day_{name}.png'))
 
 
-def drawn(folder):
+def drawn(folder, plan=cottage, views=VIEWS, name='drawn', at=FIGURE):
     import toon as t
-    made = build(); grass = ground((.2, .3, .08)); size(1200, 900)
+    made = build(plan, at); pictures = house.drawn(share=.15); grass = ground((.2, .3, .08)); size(1200, 900)
     t.setup((1200, 900)); bpy.context.scene.render.resolution_percentage = int(os.environ.get('PCT', 100))
     t.light((-.55, -.65, .55), cast=True)
     shades = {'brick': ('#c8694a', '#8d4453'), 'render': ('#f2e6c4', '#b7a6b4'), 'tile': ('#8a4a4c', '#5b3047'), 'stone': ('#d6ccb2', '#958aa0'),
               'wood': ('#f4efe2', '#a9a7c0'), 'door': ('#2f8a80', '#215572'), 'glass': ('#86b6cf', '#43608a'), 'metal': ('#4a5364', '#2e3148'),
-              'pot': ('#c9684a', '#853f52'), 'boards': ('#b98a5c', '#7b5260'), 'plaster': ('#efe8da', '#b0a6b8')}
+              'pot': ('#c9684a', '#853f52'), 'boards': ('#b98a5c', '#7b5260'), 'plaster': ('#efe8da', '#b0a6b8'), 'ridge': ('#a4544a', '#63303f'),
+              'lead': ('#6d7388', '#474b66'), 'cloth': ('#f3d9a0', '#a98e9a')}
     new = {}
     for key, (light, shade) in shades.items():
-        old = bpy.data.materials[f'house {key}']; picture = None
-        if key in ('brick', 'tile', 'boards'):                      # the courses stay, drawn: the builder's picture is what a two-tone material reads
+        old = bpy.data.materials.get(f'house {key}'); picture = None
+        if old is None: continue
+        if key in ('brick', 'tile', 'boards'):                      # the drawn pictures: what a two-tone material reads
             img = next(n.image for n in old.node_tree.nodes if n.type == 'TEX_IMAGE'); picture = os.path.join(folder, f'{key}.png')
             img.filepath_raw, img.file_format = picture, 'PNG'; img.save()
         new[old.name] = t.toon(f'drawn {key}', light, shadow=shade, cast=True, picture=picture, shine=1.0 if key == 'glass' else 0.0)
+        if key in ('brick', 'tile'): house.fade(new[old.name], near=16, far=40)
     plain = {'figure': ('#f1d9c4', '#b98d9b'), 'ground': ('#8fb55a', '#55793f')}
     for o in list(bpy.context.scene.objects):
         if o.type != 'MESH': continue
@@ -107,13 +125,17 @@ def drawn(folder):
         key = o.name.split('.')[0]
         if key in plain: o.data.materials.clear(); o.data.materials.append(t.toon(f'drawn {key}', plain[key][0], shadow=plain[key][1], cast=True))
     t.sky('#6fb4e8', '#fdf0da')
-    for name, view in VIEWS.items():
+    for view_name, view in views.items():
         cam = camera(*view)
         for o in list(bpy.context.scene.objects):
             if o.type == 'MESH' and o is not grass and o.get('house') not in ('glass',):
                 centre = sum((o.matrix_world @ Vector(c) for c in o.bound_box), Vector()) / 8
                 t.ink(o, t.px(2.2, centre, cam), color='#3a2838')
-        render(os.path.join(folder, f'drawn_{name}.png'))
+        render(os.path.join(folder, f'{name}_{view_name}.png'))
+
+
+def small(folder):
+    drawn(folder, small_cottage, {'eye': ((-4.0, -9.5, 1.6), (3.7, 1.5, 2.5), 36, True)}, 'small', (1.6, -.65, 0))
 
 
 def room(folder):
@@ -123,7 +145,7 @@ def room(folder):
     for o in list(bpy.context.scene.objects):
         if o.name.startswith('figure'): o.location += Vector((1.3, 5.1, .3)) - Vector(FIGURE)
     ground((.09, .15, .035))
-    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=24, azimuth=-80, expose=2.5)
+    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=24, azimuth=-80, expose=3.3)
     for o in made.get('glass', []): o.visible_shadow = False            # or the sun reaches the floor only as noise: glass is no shade
     wood = house.material('boards'); linen = house.material('stone')
     def box(x0, y0, z0, x1, y1, z1, mat):
@@ -143,4 +165,4 @@ def room(folder):
 
 if __name__ == '__main__':
     out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'cottage'); os.makedirs(out, exist_ok=True)
-    for what in sys.argv[2:] or ('drawn', 'day', 'room'): {'drawn': drawn, 'day': day, 'room': room}[what](out)
+    for what in sys.argv[2:] or ('drawn', 'day', 'room', 'small'): {'drawn': drawn, 'day': day, 'room': room, 'small': small}[what](out)

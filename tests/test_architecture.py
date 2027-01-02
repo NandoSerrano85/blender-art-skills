@@ -306,4 +306,51 @@ def _():
     expect(worst < .03, f'light inside a closed room: a pixel of {worst:.2f}')
 
 
+@case('drawn brick and tile: one colour and a few joints, true size, and they arrive in a .glb')
+def _():
+    import export
+    made = built(simple(storeys=2), 'h'); pictures = house.drawn(share=.15)
+    px = np.array(pictures['brick'].pixels[:]).reshape(-1, 4)[:, :3]; base = np.array([0xc8, 0x69, 0x4a]) / 255
+    plain = float((np.abs(px - base).max(1) < .01).mean())
+    between(plain, .75, .97, 'the part of the brick picture that is the one wall colour')
+    more = house.drawn(share=.4); other = np.array(more['brick'].pixels[:]).reshape(-1, 4)[:, :3]
+    expect(float((np.abs(other - base).max(1) < .01).mean()) < plain - .1, 'share does not change how much is drawn')
+    house.drawn(share=.15); expect(not hc.texture(), f'{hc.texture()}')
+    raises(lambda: house.drawn(share=.9), 'full picture')
+    path = out('drawn.glb')
+    for f in (path, os.path.join(os.path.dirname(path), '.drawn.glb.export.json')): os.path.exists(f) and os.remove(f)
+    export.prop(bpy.data.objects['h'], path, target='godot')
+    bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=path)
+    m = bpy.data.materials['house brick']; img = next(n.image for n in m.node_tree.nodes if n.type == 'TEX_IMAGE')
+    got = np.array(img.pixels[:]).reshape(-1, 4)[:, :3]
+    expect(float((np.abs(got - base).max(1) < .02).mean()) > .7, f'the wall colour does not arrive: the middle pixel is {np.median(got, 0)}')
+
+
+@case('a knee wall: one and a half storeys, a low window under the eaves, and the roof for a ceiling')
+def _():
+    p = house.Plan(RECT, storeys=1, storey=2.5, knee=1.35); p.door(0, at=4, height=2.05); p.window(0, at=1.6, sill=.2, height=.75, storey=1); p.roof('gable', pitch=50, overhang=.25)
+    made = built(p); w = made['walls'][0]; t = tree(w)
+    near(float(world(w)[:, 2][np.abs(world(w)[:, 1]) < 1e-3].max()), .3 + 2.5 + 1.35, 1e-3, 'the eaves wall stands this high')
+    expect(not hit(t, (1.6, -1, 3.35), (1.6, .35, 3.35)) and hit(t, (2.6, -1, 3.35), (2.6, .35, 3.35)), 'the loft window is not where it was asked')
+    expect(made.get('floor') and len(made['floor']) == 2 and not made.get('ceiling'), 'a loft has a floor and no flat ceiling')
+    expect(all(sound_mesh(o)[0] == 0 for v in made.values() for o in v if o.type == 'MESH') and not hc.joins(), 'open or T-joined')
+    named(hc.check(quiet=True), 'a guard', 'note')
+    raises(lambda: house.Plan(RECT, storeys=1).window(0, at=2, storey=1), 'there is no storey 1')
+    raises(lambda: house.Plan(RECT, knee=1.0).window(0, at=2, storey=1), 'lintel')
+    raises(lambda: house.Plan(RECT, style='mars'), 'no sizes for the style')
+
+
+@case('the roof is finished: ridge tiles on the ridges, lead in the valley and round the chimney, curtains in the windows')
+def _():
+    p = simple(ELL); p.chimney(); p.window(2, at=2.5); made = built(p); roof = made['roof'][0]; top = world(roof)[:, 2].max()
+    expect(made.get('ridge') and max(world(o)[:, 2].max() for o in made['ridge']) > top + .08, 'no ridge tiles stand over the ridge')
+    expect(made.get('valley') and {s.material.name for o in made['valley'] for s in o.material_slots} == {'house lead'}, 'no lead in the valley')
+    expect(made.get('flashing') and sound_mesh(made['flashing'][0])[0] == 0, 'no lead round the chimney')
+    lead = world(made['flashing'][0]); stack = world(made['chimney'][0])
+    expect(np.ptp(lead[:, 0]) > np.ptp(stack[:, 0]) + .03 and lead[:, 2].min() < stack[:, 2].min() + .01, 'the lead does not stand round the foot of the stack')
+    expect(made.get('curtain') and len(made['curtain']) == len(made['glass']), 'a window without curtains')
+    expect(not built(simple(RECT)).get('valley'), 'a valley on a plain rectangle')
+    p = house.Plan(RECT, wall=.08); p.window(0, at=3); expect(not built(p).get('curtain'), 'curtains outside a thin wall')
+    p = house.Plan(RECT, curtains=False); p.window(0, at=3); expect(not built(p).get('curtain'), 'curtains although none were asked')
+
 main()

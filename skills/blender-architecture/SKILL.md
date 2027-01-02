@@ -31,6 +31,7 @@ hc.check(); print(house.triangles(made), 'triangles')
 
 - `Plan(points)`: the outer face of the walls, in metres, clockwise or not. Wall 0 runs from point 0 to point 1. `wall=.3`, `storey=2.7` (floor to floor, .3 of it floor), `plinth=.3`, `walls=` and `upper=` `'brick'` or `'render'`.
 - `door(wall, at, width=.96, height=2.1)`, `window(wall, at, width=1.1, height=1.2, sill=.9, storey=0)`: width and height are the hole. Keep one head line (sill + height = 2.1) and stand windows of two storeys over each other.
+- One and a half storeys: `Plan(..., knee=1.35)` runs the walls over the top floor into the roof; `window(..., storey=storeys)` is a low window there. Keep the overhang small, or the eaves hide it.
 - `partition(a, b, storey=0)`: straight, from outline to outline; doors go in it as `'p0'`. Partitions that meet each other are not built.
 - `roof(kind, pitch=40, overhang=.3, verge=.15)`: `gable` over a rectangle or an L with square corners (the L is hipped at its outer corner), `hip` and `shed` over a rectangle, `flat` with a parapet over any plan.
 - `chimney(at=)`, `steps()`, `porch()`. What cannot be built is refused in words: a window wider than its wall, openings that overlap, walls that cross, a porch with no room under the eaves.
@@ -45,13 +46,13 @@ Big shapes: an L with a second gable, not one rectangle. Middle: porch, chimneys
 
 ## What you get
 
-One empty of the house's name; under it a mesh per thing: `walls` (one closed mesh, no T joins), `plinth`, `floor`, `ceiling`, `frame`, `glass`, `leaf` (its origin at the hinge: turn it in Z to open), `handle`, `sill`, `lintel`, `roof`, `ridge`, `fascia`, `gutter`, `downpipe`, `chimney`, `stair`, `porch`, `coping`. `obj['house']` holds the kind. Materials are `house brick`, `house tile` and so on, with small pictures at true size; UVs are in metres of the face, so another picture of the same size drops in (`house.uv_true(obj)` after an edit).
+One empty of the house's name; under it a mesh per thing: `walls` (one closed mesh, no T joins), `plinth`, `floor`, `ceiling`, `frame`, `glass`, `leaf` (its origin at the hinge: turn it in Z to open), `handle`, `curtain`, `sill`, `lintel`, `roof`, `ridge`, `valley`, `flashing`, `fascia`, `gutter`, `downpipe`, `chimney`, `stair`, `porch`, `coping`. `obj['house']` holds the kind. Materials are `house brick`, `house tile` and so on, with small pictures at true size; UVs are in metres of the face, so another picture of the same size drops in (`house.uv_true(obj)` after an edit).
 
 ## Light, drawn look, export
 
 - **Inside, by window light** (Cycles): `studio.daylight` of blender-lighting-render, then `visible_shadow = False` on every `glass` object, or the sun reaches the floor only as noise. Walls are solids that meet on shared points, so corners do not leak; a single plane as a wall does.
-- **Two tones:** `toon.toon` of blender-cel-shading per `house` material, the brick and tile pictures passed as `picture=` (save them to files first), and `toon.ink` on every part but the glass. The repository's `examples/cottage.py` does both looks.
-- **Game:** `export.prop(bpy.data.objects['cottage'], 'cottage.glb')` of blender-export. Glass is transmissive; many engines want their own glass. There are no collision shapes or levels of detail.
+- **Two tones:** first `house.drawn(share=.15)`: brick and tile as a draughtsman hints at them. Then `toon.toon` of blender-cel-shading per `house` material, those pictures as `picture=` (save them to files first), `house.fade` on the brick and tile materials, and `toon.ink` on every part but the glass. The repository's `examples/cottage.py` does both looks.
+- **Game:** export the plain materials, before any two-tone material is put on: `export.prop(bpy.data.objects['cottage'], 'cottage.glb')` of blender-export. The drawn pictures go with them; a two-tone material would arrive black and glowing white. Glass is transmissive; many engines want their own glass. There are no collision shapes or levels of detail.
 - Small kits of wall pieces on a grid are not here yet.
 
 ## Check

@@ -21,9 +21,11 @@ from mathutils import Matrix, Vector
 EPS = 1e-5
 SLAB, ROOF_THICK, FRAME, RECESS, FRAME_DEPTH, THRESHOLD = .3, .1, .06, .1, .07, .02
 LINTEL, SILL, PROUD = .15, .06, .05
+# The sizes a plan takes when it names none, by country style: a house of another country brings its own row. Metres and degrees.
+SIZES = {'england': dict(storey=2.7, wall=.3, partition=.1, plinth=.3, door=(.96, 2.1), window=(1.1, 1.2), sill=.9, pitch=40, overhang=.3, verge=.15)}
 # what a texture of a material covers, in metres, and the units in it across and up: (width, height, units across, units up)
 TEXTURES = {'brick': (.9, .9, 4, 12), 'tile': (1.2, 1.035, 4, 3), 'boards': (.6, 2.4, 4, 1), 'render': (2.0, 2.0, 0, 0), 'plaster': (2.0, 2.0, 0, 0)}
-COLOURS = {'brick': (.47, .16, .09), 'render': (.80, .74, .62), 'plaster': (.82, .79, .73), 'tile': (.16, .07, .06), 'boards': (.36, .21, .10),
+COLOURS = {'brick': (.47, .16, .09), 'render': (.80, .74, .62), 'plaster': (.82, .79, .73), 'tile': (.16, .07, .06), 'ridge': (.28, .09, .05), 'lead': (.16, .18, .21), 'cloth': (.72, .62, .45), 'boards': (.36, .21, .10),
            'stone': (.52, .48, .40), 'wood': (.75, .72, .65), 'door': (.05, .16, .14), 'glass': (.45, .60, .68), 'metal': (.05, .055, .06), 'pot': (.42, .14, .08)}
 
 
@@ -57,7 +59,11 @@ class Wall:
 class Plan:
     """The plan of a house. Nothing is built until house.build; every method refuses in words what cannot be built."""
 
-    def __init__(self, points, storeys=1, storey=2.7, wall=.3, partition_wall=.1, plinth=.3, walls='brick', upper=None):
+    def __init__(self, points, storeys=1, storey=None, wall=None, partition_wall=None, plinth=None, walls='brick', upper=None, knee=0.0, curtains=True, style='england'):
+        if style not in SIZES: raise ValueError(f'there are no sizes for the style {style!r}: {", ".join(SIZES)}; add a row to house.SIZES')
+        S = SIZES[style]; storey, wall = S['storey'] if storey is None else storey, S['wall'] if wall is None else wall
+        partition_wall, plinth = S['partition'] if partition_wall is None else partition_wall, S['plinth'] if plinth is None else plinth
+        if knee and not .4 <= knee <= 1.8: raise ValueError(f'a knee wall of {knee} m: 0.4 to 1.8 m, or none')
         pts = [_v2(p) for p in points]
         if len(pts) > 1 and (pts[0] - pts[-1]).length < EPS: pts = pts[:-1]
         if len(pts) < 3: raise ValueError('a plan needs three points or more')
@@ -73,7 +79,7 @@ class Plan:
                 if _segments_cross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]): raise ValueError(f'walls cross: wall {i} and wall {j}')
         area = sum(_cross(pts[i], pts[(i + 1) % n]) for i in range(n)) / 2
         self.points, self.storeys, self.storey, self.t, self.pt, self.plinth, self.finish = pts, int(storeys), float(storey), float(wall), float(partition_wall), float(plinth), walls
-        self.upper = upper or walls
+        self.upper = upper or walls; self.knee, self.curtains, self.sizes = float(knee), bool(curtains), S
         self.turn = 1 if area > 0 else -1; self.walls = []
         for i in range(n):
             a, b = pts[i], pts[(i + 1) % n]; d = (b - a).normalized()
@@ -95,7 +101,9 @@ class Plan:
                     raise ValueError(f'walls cross inside: walls {i} and {j} are closer than their thickness')
         self.partitions, self.openings, self._roof, self._chimneys, self._steps, self._porch = [], [], None, [], None, None
 
-    def height(self): return self.storey * self.storeys
+    def height(self):
+        """From the floor to the head of the outer walls. knee: how far they stand over the top storey, into a loft under the roof."""
+        return self.storey * self.storeys + self.knee
 
     def wall(self, key):
         if isinstance(key, str):
@@ -134,14 +142,15 @@ class Plan:
 
     def _open(self, kind, wall, at, width, height, sill, storey):
         w = self.wall(wall); what = f'the {kind} at {at:g} on wall {w.name}'
-        if not 0 <= storey < self.storeys: raise ValueError(f'{what}: there is no storey {storey}')
+        loft = bool(self.knee) and storey == self.storeys and not isinstance(wall, str)
+        if not (0 <= storey < self.storeys or loft): raise ValueError(f'{what}: there is no storey {storey}')
         if isinstance(wall, str):
             if self.partitions[int(w.name[1:])]['storey'] != storey: storey = self.partitions[int(w.name[1:])]['storey']
         if width < .3 or height < .3: raise ValueError(f'{what}: {width:g} by {height:g} m is no {kind}; give 0.3 m or more each way')
         x0, x1 = at - width / 2, at + width / 2; lo, hi = w.inner[0] + .08, w.inner[1] - .08
         if width > hi - lo: raise ValueError(f'{what} is {width:g} m wide and the wall has {hi - lo:.2f} m between its corners')
         if x0 < lo - EPS or x1 > hi + EPS: raise ValueError(f'{what} runs into a corner: its middle may be {lo + width / 2:.2f} to {hi - width / 2:.2f} m along the wall')
-        top = self.storey - SLAB - LINTEL
+        top = (self.knee if loft else self.storey - SLAB) - LINTEL
         if sill < 0 or sill + height > top + EPS: raise ValueError(f'{what}: sill {sill:g} and height {height:g} reach {sill + height:.2f} m; the lintel needs the head at {top:.2f} m or below')
         for o in self.openings:
             if o['wall'] == w.name and o['storey'] == storey and x0 < o['x1'] + .1 and o['x0'] < x1 + .1 and sill < o['z1'] + .05 and o['z0'] < sill + height + .05:
@@ -151,16 +160,20 @@ class Plan:
                 if e[0] == w.name and p['storey'] == storey and x0 < e[2] + .02 and e[1] < x1 + .02: raise ValueError(f'{what} runs into {p["wall"].name}')
         self.openings.append(dict(kind=kind, wall=w.name, x0=x0, x1=x1, z0=float(sill), z1=float(sill + height), storey=storey))
 
-    def door(self, wall, at, width=.96, height=2.1, storey=0):
+    def door(self, wall, at, width=None, height=None, storey=0):
         """A doorway from the floor. width and height are the hole in the wall: the frame takes 6 cm from each side and the top."""
+        width, height = self.sizes['door'][0] if width is None else width, self.sizes['door'][1] if height is None else height
         self._open('door', wall, at, width, height, 0.0, storey)
 
-    def window(self, wall, at, width=1.1, height=1.2, sill=.9, storey=0):
+    def window(self, wall, at, width=None, height=None, sill=None, storey=0):
+        """storey=storeys with a knee wall: a low window of the loft, under the eaves."""
+        width, height, sill = self.sizes['window'][0] if width is None else width, self.sizes['window'][1] if height is None else height, self.sizes['sill'] if sill is None else sill
         self._open('window', wall, at, width, height, sill, storey)
 
-    def roof(self, kind='gable', pitch=40, overhang=.3, verge=.15, parapet=.4, low=0, along=None):
+    def roof(self, kind='gable', pitch=None, overhang=None, verge=None, parapet=.4, low=0, along=None):
         """kind: gable, hip, shed or flat. gable over a rectangle or an L with square corners, hip and shed over a rectangle, flat over anything.
         low: the wall a shed runs down to. along: 'x' or 'y' to turn a gable's ridge (x is the direction of wall 0); the long side without it."""
+        pitch, overhang, verge = (self.sizes[k] if v is None else v for k, v in (('pitch', pitch), ('overhang', overhang), ('verge', verge)))
         if kind not in ('gable', 'hip', 'shed', 'flat'): raise ValueError('a roof is gable, hip, shed or flat')
         if kind != 'flat' and not 5 <= pitch <= 60: raise ValueError(f'a pitch of {pitch} degrees: 5 to 60 here')
         if not 0 <= overhang <= 1 or not 0 <= verge <= 1: raise ValueError('overhang and verge are 0 to 1 m')
@@ -387,6 +400,66 @@ def material(name):
     return m
 
 
+DRAWN = {'brick': (2.7, 2.4, 12, 32), 'tile': (2.4, 2.07, 8, 6)}
+
+
+def _drawn_picture(kind, colour, share, seed):
+    """Brick or tile as a draughtsman hints at it: one colour, a few groups of units with their joints drawn, and the rest left out."""
+    w, h, nx, ny = DRAWN[kind]; N = 1024; rng = np.random.default_rng(seed)
+    base = np.array([int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]); px = np.ones((N, N, 3)) * base
+    v, u = np.mgrid[0:N, 0:N] / N; course = np.floor(v * ny).astype(int); x = u * nx + (course % 2) * .5; col = np.floor(x).astype(int) % nx
+    mine = np.zeros((ny, nx), bool); tone = np.zeros((ny, nx))
+    while mine.sum() < share * nx * ny:                                # a group: one to three units side by side, now and then two courses
+        j, i, n, t = rng.integers(ny), rng.integers(nx), rng.integers(1, 4), rng.choice((-.14, -.07, .08))
+        for c in range(2 if kind == 'brick' and rng.random() < .35 else 1):
+            for k in range(n - c): mine[(j + c) % ny, (i + k) % nx] = True; tone[(j + c) % ny, (i + k) % nx] = t
+    drawn = mine[course, col]; px[drawn] *= (1 + tone[course, col])[drawn][:, None]
+    up, across = v * ny % 1, x % 1
+    if kind == 'brick':
+        joint = drawn & ((up * h / ny < .012) | ((1 - up) * h / ny < .006) | (across * w / nx < .014))
+        px[joint] = base * .68
+    else:
+        px[up * h / ny < .035] = base * .62                            # the courses carry the roof; single tiles are only hinted
+        px[drawn & (across * w / nx < .014)] = base * .68
+    return np.clip(px, 0, 1)
+
+
+def _set_picture(m, px):
+    img = bpy.data.images.new(m.name + ' picture', px.shape[1], px.shape[0], alpha=True)
+    img.pixels.foreach_set(np.dstack([px, np.ones(px.shape[:2])]).astype(np.float32).ravel()); img.pack()
+    next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE').image = img
+    return img
+
+
+def drawn(share=.15, brick='#c8694a', tile='#8a4a4c', seed=5):
+    """Give 'house brick' and 'house tile' the drawn pictures and lay the UVs again. share: the part of the units that is drawn.
+    -> {'brick': image, 'tile': image}: a two-tone material reads them, and a .glb of the plain materials carries them."""
+    if not 0 <= share <= .6: raise ValueError(f'a share of {share}: 0 to 0.6 of the units are drawn; more is the full picture again')
+    out = {}
+    for kind, colour in (('brick', brick), ('tile', tile)):
+        m = material(kind); w, h, nx, ny = DRAWN[kind]; m['metres'] = (w, h); m['units'] = (nx, ny)
+        out[kind] = _set_picture(m, _drawn_picture(kind, colour, share, seed))
+    for o in bpy.context.scene.objects:
+        if o.type == 'MESH' and o.get('house') and any(s.material and s.material.name in ('house brick', 'house tile') for s in o.material_slots):
+            wall = o.parent.get('house axis') if o.parent else None
+            uv_true(o, tuple(wall) if wall else (1, 0, 0))
+    return out
+
+
+def fade(m, near=14.0, far=40.0):
+    """In a render, let the picture of a material go over to its mean colour between `near` and `far` metres from the camera: no joints that
+    flicker far off. A file for a game does not carry this; the engine's mipmaps do the same there."""
+    nt = m.node_tree; tex = next(n for n in nt.nodes if n.type == 'TEX_IMAGE'); img = tex.image
+    px = np.empty(len(img.pixels), np.float32); img.pixels.foreach_get(px); mean = px.reshape(-1, 4)[:, :3].mean(0)
+    mean = [float(c / 12.92 if c < .04045 else ((c + .055) / 1.055) ** 2.4) for c in mean]
+    takers = [l.to_socket for l in tex.outputs['Color'].links]
+    cam = nt.nodes.new('ShaderNodeCameraData'); span = nt.nodes.new('ShaderNodeMapRange'); mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'
+    span.inputs['From Min'].default_value, span.inputs['From Max'].default_value = near, far
+    nt.links.new(cam.outputs['View Distance'], span.inputs['Value']); nt.links.new(span.outputs['Result'], mix.inputs[0])
+    nt.links.new(tex.outputs['Color'], mix.inputs[6]); mix.inputs[7].default_value = (*mean, 1)
+    for s in takers: nt.links.new(mix.outputs[2], s)
+
+
 # ---------------------------------------------------------------- the build
 
 def _columns(plan, w, extra, depth):
@@ -578,7 +651,8 @@ def _tube(m, path, ring, mat):
 
 
 def _ridges(plan, wings, pieces, thick, part, stacks):
-    """Ridge and hip tiles: a cap that lies on both slopes along every edge where two of them fall away from each other."""
+    """Ridge and hip tiles: a half-round cap on both slopes along every edge where two of them fall away from each other. Where two rise from
+    an edge it is a valley, and a strip of lead lies in it."""
     loc, world = _local(plan); z0 = plan.plinth; edges = []
     for i, (poly, pl) in enumerate(pieces):
         for p, q in zip(poly, poly[1:] + poly[:1]):
@@ -593,8 +667,12 @@ def _ridges(plan, wings, pieces, thick, part, stacks):
                     inside = sum(poly, Vector((0, 0))) / len(poly) if isinstance(poly[0], Vector) else Vector((sum(x for x, _ in poly) / len(poly), sum(y for _, y in poly) / len(poly)))
                     if (inside - mid).dot(n) < 0: n = -n
                     fall = -(pl[0] * n.x + pl[1] * n.y)
-                    if fall > .05 and ol[0] * n.x + ol[1] * n.y > .05: edges.append((a + d * t0, a + d * t1, pl, ol, n))
-    for k, (a, b, pl, ol, n) in enumerate(edges):
+                    other_way = ol[0] * n.x + ol[1] * n.y
+                    if fall > .05 and other_way > .05: edges.append((a + d * t0, a + d * t1, pl, ol, n, False))
+                    elif fall < -.05 and other_way < -.05: edges.append((a + d * t0, a + d * t1, pl, ol, n, True))
+    count = {False: 0, True: 0}
+    for a, b, pl, ol, n, valley in edges:
+        k = count[valley]; count[valley] += 1
         spans = [(0.0, 1.0)]
         for (cx, cy), half in stacks:                                 # the cap stops at each chimney
             d = b - a
@@ -602,9 +680,10 @@ def _ridges(plan, wings, pieces, thick, part, stacks):
             elif abs(d.y) >= abs(d.x) and abs(a.x - cx) < half + .1: lo, hi = sorted(((cy - half - a.y) / d.y, (cy + half - a.y) / d.y))
             else: continue
             spans = [q for t0, t1 in spans for q in ((t0, min(lo, t1)), (max(hi, t0), t1)) if q[1] - q[0] > .02]
+        wide = .1 if valley else .15
         def clear(t):                                                 # both wings of the cap lie on the roof here, not past an edge or into a slope
             p = a + (b - a) * t
-            for q, plane in ((p + n * .15, pl), (p - n * .15, ol)):
+            for q, plane in ((p + n * wide, pl), (p - n * wide, ol)):
                 u = _under(wings, q)
                 if u is None or u > plane[0] * q.x + plane[1] * q.y + plane[2] + .012: return False
             return True
@@ -617,13 +696,16 @@ def _ridges(plan, wings, pieces, thick, part, stacks):
             for t in (t0, t1):
                 p = a + (b - a) * t
                 def on(plane, q): return z0 + plane[0] * q.x + plane[1] * q.y + plane[2] + thick
-                left, right = p + n * .14, p - n * .14; mz = on(pl, p)
-                sec = [(left, on(pl, left)), (p, mz), (right, on(ol, right)), (right, on(ol, right) + .035), (p, mz + .065), (left, on(pl, left) + .035)]
+                half = .1 if valley else .14
+                left, right = p + n * half, p - n * half; mz = on(pl, p)
+                sec = [(left, on(pl, left)), (p, mz), (right, on(ol, right))]
+                if valley: sec += [(right, on(ol, right) + .005), (p, mz + .005), (left, on(pl, left) + .005)]
+                else: sec += [(right, on(ol, right) + .05), (p - n * .075, mz + .095), (p, mz + .12), (p + n * .075, mz + .095), (left, on(pl, left) + .05)]
                 ring.append([(*world(q), h) for q, h in sec])
-            m = _Mesh()
-            for i in range(6): m.face([ring[0][i], ring[0][(i + 1) % 6], ring[1][(i + 1) % 6], ring[1][i]], 'tile', False)
-            m.face(ring[0][::-1], 'tile', False); m.face(ring[1], 'tile', False)
-            part(f'ridge {k + 1}' + (f'.{s}' if len(spans) > 1 else ''), 'ridge', m)
+            m = _Mesh(); mat = 'lead' if valley else 'ridge'; size = len(ring[0]); kind = 'valley' if valley else 'ridge'
+            for i in range(size): m.face([ring[0][i], ring[0][(i + 1) % size], ring[1][(i + 1) % size], ring[1][i]], mat, False)
+            m.face(ring[0][::-1], mat, False); m.face(ring[1], mat, False)
+            part(f'{kind} {k + 1}' + (f'.{s}' if len(spans) > 1 else ''), kind, m)
 
 
 def _chimney(plan, wings, pieces, thick, part, c, k):
@@ -657,12 +739,22 @@ def _chimney(plan, wings, pieces, thick, part, c, k):
             foot = [world((a, d)), world((b, d)), world((b, e)), world((a, e))]
             m.cell(foot, [roof(q) for q in ((a, d), (b, d), (b, e), (a, e))], top, ('brick',) * 6)
     part(f'chimney {k + 1}', 'chimney', m)
+    g = .022
+    fx = sorted(set(cuts(0, x - half - g, x + half + g)) | {x - half, x + half}); fy = sorted(set(cuts(1, y - half - g, y + half + g)) | {y - half, y + half})
+    if all(_under(wings, (i, j)) is not None for i in fx for j in fy):     # a lead apron stands round the foot of the stack
+        lead = _Mesh()
+        for a, b in zip(fx, fx[1:]):
+            for d, e in zip(fy, fy[1:]):
+                if x - half - 1e-6 < a and b < x + half + 1e-6 and y - half - 1e-6 < d and e < y + half + 1e-6: continue
+                at = ((a, d), (b, d), (b, e), (a, e))
+                lead.cell([world(q) for q in at], [roof(q) for q in at], [roof(q) + .14 for q in at], ('lead',) * 6)
+        part(f'chimney {k + 1} flashing', 'flashing', lead)
     cap = _Mesh(); g = half + .05
     _prism(cap, [world((x - g, y - g)), world((x + g, y - g)), world((x + g, y + g)), world((x - g, y + g))], top, top + .08, 'stone')
     part(f'chimney {k + 1} cap', 'chimney', cap, bevel=.01)
     pot = _Mesh(); _prism(pot, [world((x + .11 * math.cos(k * math.pi / 5), y + .11 * math.sin(k * math.pi / 5))) for k in range(10)], top + .08, top + .36, 'pot')
     part(f'chimney {k + 1} pot', 'chimney', pot)
-    return (x, y), half
+    return (x, y), half + g + .004                                  # the ridge stops at the lead, not at the brick
 
 
 def _fittings(plan, part):
@@ -687,7 +779,7 @@ def _fittings(plan, part):
                 if solid: box(frame, a, b, back, back + depth, c, d, 'wood')
                 else: panes.append((a, b, c, d))
         f = part(f'{label} frame', 'frame', frame)
-        for x in (f,): x['house wall'] = str(o['wall']); x['house opening'] = o['kind']; x['house storey'] = o['storey']
+        f['house wall'] = str(o['wall']); f['house opening'] = o['kind']; f['house storey'] = o['storey']; f['house sill'] = o['z0']
         if door:
             a, b, c, d = x0 + FRAME + .003, x1 - FRAME - .003, za + THRESHOLD + .005, zb - FRAME - .003
             leaf = _Mesh(); thick = .035 if inner else .044; c0 = back + .005
@@ -707,6 +799,11 @@ def _fittings(plan, part):
             glass = _Mesh(); mid = back + depth / 2
             for a, b, c, d in panes: box(glass, a, b, mid - .003, mid + .003, c, d, 'glass')
             part(f'{label} glass', 'glass', glass)
+            d0 = back + depth + .004
+            if plan.curtains and not inner and d0 + .02 <= w.t:       # two drawn curtains behind the glass: a window of a house that is lived in
+                cloth = _Mesh(); wide = (x1 - x0) * .24
+                for a, b in ((x0 + .008, x0 + wide), (x1 - wide, x1 - .008)): box(cloth, a, b, d0, d0 + .015, foot + .008, zb - .008, 'cloth')
+                part(f'{label} curtains', 'curtain', cloth)
         if inner: continue
         if not door:
             sill = _Mesh()                                          # in the reveal under the frame, then out past the wall with an ear each side
@@ -775,7 +872,7 @@ def build(plan, name='house', collection=None):
         o = _object(f'{name} {label}', mesh, coll, root, kind, mats, origin, bevel)
         if o is None: return None
         uv_true(o, (ex.x, ex.y, 0)); made.setdefault(kind, []).append(o); return o
-    wings = _wings(plan); r = plan._roof; z0 = plan.plinth; H = z0 + plan.height()
+    wings = _wings(plan); r = plan._roof; z0 = plan.plinth; H = z0 + plan.height(); root['house axis'] = (ex.x, ex.y, 0.0)
     part('walls', 'walls', _walls(plan, wings, mats))
     inner = plan.corners
     if plan.plinth > .01:
@@ -785,6 +882,7 @@ def build(plan, name='house', collection=None):
         z = z0 + i * plan.storey; m = _Mesh()
         if i < plan.storeys:
             _prism(m, inner, z - SLAB, z, 'plaster', top='boards'); part(f'floor {i}', 'floor', m)
+        elif plan.knee: _prism(m, inner, z - SLAB, z, 'plaster', top='boards'); part(f'floor {i}', 'floor', m)      # a loft: the roof is its ceiling
         else: _prism(m, inner, z - SLAB, z - SLAB + .05, 'plaster'); part('ceiling', 'ceiling', m)
     part_fn = part
     _fittings(plan, part_fn)

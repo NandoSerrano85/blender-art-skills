@@ -19,13 +19,17 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Windows at random over one another | Each storey placed by eye | One `at=` for both, or one shared side | `house_check.openings` |
 | A character or ball trips on a smooth wall, sparkling seams | A point in the middle of a neighbour's edge | Cut both faces at the same places | `house_check.joins` |
 | The roof floats, or walls poke through it | Wall tops set to one height under a pitched roof | Carry each wall up to the roof's underside; `house.Plan` does | eye |
+| The ridge is a bare fold, the roofs meet in a crease | Nothing lies over the joint | Ridge caps, a lead valley, lead at the chimney; `house.build` does | eye |
+| Loft windows that cannot be seen | The eaves come down over them: overhang × tan(pitch) under the wall head | A smaller overhang or a higher knee wall | eye |
 | The house reads as a box with holes | One size of shape only | A second gable, porch, chimneys, overhang, sills and lintels | eye |
 
 ## Looks
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| Black windows | Nothing behind the glass to mirror or to see | A sky in the world; furniture or a pale curtain inside | eye |
+| Black windows | Nothing behind the glass to mirror or to see | Curtains (`Plan(curtains=True)`, the default), a sky in the world, a faint glow of sky on the glass | eye |
+| Drawn brick crawls and flickers as the camera moves | Every joint drawn at a size under a pixel | `house.drawn(share=.15)`: a few groups of joints; `house.fade` for renders | eye |
+| A drawn house arrives black and glowing white in the game | A file holds none of a two-tone material | Export the plain `house` materials with the drawn pictures on them; shade in the engine | eye |
 | A noisy floor indoors | Sun through glass is found by chance | `visible_shadow = False` on the glass | eye |
 | A white wall burns, brick looks pink | Too much exposure on a pale wall in full sun | Lower `expose=` until the brick keeps its colour | eye |
 
