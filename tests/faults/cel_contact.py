@@ -33,4 +33,6 @@ FIXES = [
     ('fringe and contact shade are laid together', T, "[max(x) for x in zip(*(_values(obj, f'{name} {l}', -1.0) for l in LAYERS))]", 'field', 'test_contact', 'each keep their own layer'),
     ('the shade is carried into a file', T, 'for c in (v, .5 + .5 * e, v, 1.0)]', 'for c in (v, v, v, 1.0)]', 'test_contact', 'COLOR_0'),
     ('the look file still reads a material that draws the shade', [K + 'look.py'], "out.add('paint'); at, i = add, 0; continue", "_no(add, 'unknown')", 'test_cel', 'paint, brush, hatch'),
+    ('off-white cloth shades cool', T, 'a + (b - a) * white for a, b', 'a + (b - a) * 0.0 for a, b', 'test_kinds', 'shades cool'),
+    ('off-white cloth passes softly to a cream', T, '(1 - _smooth((s - .07) / .032))', '(1 if s < .087 else 0)', 'test_kinds', 'shades cool'),
 ]

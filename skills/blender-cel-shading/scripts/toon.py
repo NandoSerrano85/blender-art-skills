@@ -82,12 +82,17 @@ def _kind(kind):
 
 
 def kind_shade(color, kind):
-    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender, black cloth deep blue. A warm paint of cloth,
+    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender (an off-white too),
+    black cloth deep blue. A warm paint of cloth,
     gear or hair shades warm. 'skin' is for human skin: a green or blue one takes shadow= by hand. -> '#rrggbb'"""
     p = _rgb(color); m = SHADE_OF[_kind(kind)]
     if kind in BETWEEN:
         low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (_luma(p) - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
     shade = tuple(a * b for a, b in zip(p, m))
+    if kind == 'cloth':                 # cloth that is nearly white and nearly grey shades cool: a warm tint on it reads as grime
+        _, s, v = colorsys.rgb_to_hsv(*p)
+        white = _smooth((v - .80) / .08) * (1 - _smooth((s - .07) / .032))      # a soft passage: none from .102 of colour up, as a beige has
+        return _hex_of(a + (b - a) * white for a, b in zip(_warm(p, shade), shade))
     return _hex_of(_warm(p, shade)) if kind != 'skin' else _hex_of(shade)
 
 
