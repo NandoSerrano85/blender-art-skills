@@ -132,6 +132,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `figure_check.face(table='anime')`: heights, widths and sizes of a drawn face | the ranges in `figure_check.ANIME` | The numbers are anime-pilot's, for two characters from two artists; the room on each side is house. Only when asked for, and a note |
 | `figure_check.face(table='anime')`: far eye | under 46 % of its width at 30 degrees | House: `Head()` keeps 67 %, the drawn test head 53 %, the two named heads 53 and 50 %, a round drawn face 40 % (`research_notes/Anime head from cuts`). The limit is provisional: a face reshaped with the view (issue 132) is the cure |
 | `figure_check.face(table='anime')`: form between brows and mouth | under 0.5 % of the head's height | House: a slab of exponent 4 has 0.28 %, `Head()` 0.66 %, the drawn test head 1.23 % |
+| `toon(normal_map=)`: refusal | a UV coordinate further than 20 from 0 | House: tiled maps stay under it, a map in millimetres runs to 240 |
 | `figure_check.through`: garment under the skin | more than 2 % and deeper than 0.5 mm | House |
 | `garment.clip_test`: skin showing through | over 0.6 cm² on a figure of 1.7 m (by the square of the height), deeper than 0.4 mm, further than 1 cm from a garment's edge, not inside or pressed against other skin | House: sound clothes on the kit's adult and child read 0; a shirt pulled 30 mm in reads thousands of cm² |
 | `mesh_check.contact`: gap that counts as touching | 1 cm | House |

@@ -243,6 +243,8 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         worn = [o for o in bpy.data.objects if o.type == 'MESH' and any(s.material and s.material.name == name for s in o.material_slots)]
         bare = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and not o.data.uv_layers})
         if bare: raise ValueError(f'normal_map: {", ".join(bare[:4])} has no UV map, so the picture cannot be placed and its bends point anywhere. Unwrap it (uv_bake.unwrap)')
+        far = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and _far_outside(o.data)})
+        if far: raise ValueError(f'normal_map: the UV map of {", ".join(far[:4])} runs far outside 0 to 1 (a map in millimetres, as head.uv_mm writes?), so the picture would repeat many times over. Unwrap it (uv_bake.unwrap)')
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)
@@ -619,6 +621,12 @@ def creases(obj, width, angle=40, color='#3a2a35', material_edges=True, lift=0.3
 
 
 # ------------------------------------------------------------------ the shape of the shadows
+def _far_outside(me):
+    """Whether the UV map that a normal map would use runs over more than 20 pictures."""
+    layer = next((l for l in me.uv_layers if l.active_render), None)
+    return layer is not None and any(abs(c) > 20 for d in layer.data for c in d.uv)
+
+
 def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mask=None, chin=0.0, widths=(), smooth=0):
     """Shade the object as if it were a simple ball or egg, whatever its real bumps. Faces, hair and foliage need this: their own normals break
     the light into crumbs, and a clean single shadow edge is what reads as drawn. The normals are custom normals: they leave in a .glb.
@@ -630,8 +638,10 @@ def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mas
     shade at that height comes sooner from the sides, under 1 later. smooth: rounds of averaging each normal with its neighbours', over
     the whole mesh, masked or not: small waves in the shade's edge go (at the crown and sides too), cheek and nose stay (10 to 40 on a head
     of some 13,000 points)."""
-    if not isinstance(smooth, int) or smooth < 0: raise ValueError(f'round_normals: smooth={smooth!r} is a number of rounds, 0 or more')
-    if not isinstance(widths, (tuple, list)) or not all(isinstance(w, (tuple, list)) and len(w) == 2 for w in widths): raise ValueError(f'round_normals: widths={widths!r} is a list of (height, factor) pairs')
+    if isinstance(smooth, bool) or not isinstance(smooth, int) or smooth < 0: raise ValueError(f'round_normals: smooth={smooth!r} is a number of rounds, 0 or more')
+    if isinstance(chin, bool) or not isinstance(chin, (int, float)): raise ValueError(f'round_normals: chin={chin!r} is a number, such as .4')
+    if mask is not None and not callable(mask): raise ValueError(f'round_normals: mask={mask!r} is a function(point, normal), such as head.face_mask')
+    if not isinstance(widths, (tuple, list)) or not all(isinstance(w, (tuple, list)) and len(w) == 2 and all(isinstance(v, (int, float)) for v in w) for w in widths): raise ValueError(f'round_normals: widths={widths!r} is a list of (height, factor) pairs')
     me = obj.data; co = [v.co for v in me.vertices]
     low, high = (Vector(g(p[i] for p in co) for i in range(3)) for g in (min, max))
     if box:

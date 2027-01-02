@@ -151,20 +151,23 @@ FACE_FILE = ('figure face', 1)      # what a saved face says it is, and the vers
 
 class Face(dict):
     """The controls that load_face read: a dictionary, which also says whether the head was a plain one (built without age= and face=) and
-    what age it was given, if any."""
-    plain, age, head_cuts = False, None, None
+    what age it was given, if any. The face of a head from cuts also knows its head: head_cuts is what builds that head again."""
+    plain, age, of, kept = False, None, None, None
+    head_cuts = property(lambda self: self.of._saved() if self.of is not None else self.kept)
 
 
 def save_face(face, path):
     """Write a face to a file so that it can be used again. face: a Head (all its controls, its age and whether it was a plain head are
-    written) or a dictionary of controls. The controls are all that is kept: settings given to eyes(), mouth(), nose() or ears() are not
-    saved, so put them in face=. A file that is already there is only replaced by a complete one."""
+    written) or a dictionary of controls. Settings given to eyes(), mouth(), nose() or ears() are not saved, so put them in face=. A head
+    from cuts (the Head, or its .face) is saved whole: rows, side line, form and mm=. A side line given later by profile() gets rings of
+    its own when the head is built again, so that head has more points: redo shape keys and weights. A file that is already there is only
+    replaced by a complete one."""
     d = getattr(face, 'face', face); _face(None, d, {})
     age, plain = getattr(face, 'age', None), not getattr(face, 'face_given', True) if hasattr(face, 'face') else getattr(face, 'plain', False)
     if age is not None and not isinstance(age, str): age = int(age) if float(age).is_integer() else float(age)
     d = {k: float(v) for k, v in d.items()}
     more = {}
-    if hasattr(face, '_cut'): more['cuts'] = {'rows': [list(r) for r in face._cut], 'profile': None if face._points is None else [list(q) for q in face._points], 'form': face.form}
+    if hasattr(face, '_cut'): more['cuts'] = face._saved()
     elif getattr(face, 'head_cuts', None): more['cuts'] = face.head_cuts
     text = json.dumps({'format': FACE_FILE[0], 'version': FACE_FILE[1], 'age': age, 'plain': plain, 'face': d, **more}, indent=1)     # all of it first: a value that cannot be written must not cut a good file short
     with open(path + '.part', 'w', encoding='utf-8') as fh: fh.write(text)
@@ -174,7 +177,8 @@ def save_face(face, path):
 
 def load_face(path):
     """Read a face written by save_face. Returns the controls, for Head(face=...): on any size of head, beside any age. A plain head comes
-    back as one. .age is the age the head was given, or None: pass it to figure_check.face, which never guesses it."""
+    back as one. .age is the age the head was given, or None: pass it to figure_check.face, which never guesses it. The face of a head from
+    cuts builds that head again with Head.from_cuts(face=...); Head() refuses it."""
     try:
         with open(path, encoding='utf-8-sig') as fh: d = json.load(fh)
     except (UnicodeDecodeError, json.JSONDecodeError) as e: raise ValueError(f'load_face: {path} cannot be read as a saved face: {e}') from e
@@ -182,7 +186,13 @@ def load_face(path):
     if d.get('version') != FACE_FILE[1]: raise ValueError(f'load_face: {path} is a face of version {d.get("version")!r}; this kit reads version {FACE_FILE[1]}')
     try: _face(None, d['face'], {})
     except ValueError as e: raise ValueError(f'load_face: {path}: {e}') from e
-    face = Face(d['face']); face.plain, face.age, face.head_cuts = bool(d.get('plain')), d.get('age'), d.get('cuts')
+    cuts = d.get('cuts')
+    if cuts is not None:
+        try:
+            _rows(cuts['rows']); _form(cuts['form']); cuts['profile'] is None or _side_line(cuts['profile'])
+            if not (cuts.get('mm') is None or isinstance(cuts['mm'], numbers.Real) and cuts['mm'] > 0): raise ValueError('mm is not a height')
+        except (ValueError, TypeError, KeyError) as e: raise ValueError(f'load_face: {path}: the head from cuts in it cannot be read ({e!r})') from e
+    face = Face(d['face']); face.plain, face.age, face.kept = bool(d.get('plain')), d.get('age'), cuts
     return face
 
 
@@ -203,6 +213,7 @@ def _table(who, rows, names, least):
 
 # How far what is drawn stands off the skin of a head from cuts, for each lift of a plain head. Close, or from the side it stands proud of the
 # face; but with a step between layers that lie over each other, or they cross (a 240 mm head: 0.12 mm). A thing with nothing over it: .12 of it.
+_SHUT = -.0002       # how deep the open layers of an eye go when it shuts, on a head from cuts
 _CUT_LIFT = {.004: .0008, .006: .0014, .0074: .0020, .008: .0022, .0088: .0027, .011: .0024, .012: .0036, .0125: .0033, .014: .0036}
 
 
@@ -249,7 +260,7 @@ def _form(form):
     """Every factor of FORM: one number for all, or a dictionary for some of them (the others stay at 1). fill is 0 unless named."""
     if form is None: form = {}
     if not isinstance(form, dict):
-        if not isinstance(form, numbers.Real) or not 0 <= form <= 2: raise ValueError(f'from_cuts: form={form!r} is not a factor from 0 to 2')
+        if isinstance(form, bool) or not isinstance(form, numbers.Real) or not 0 <= form <= 2: raise ValueError(f'from_cuts: form={form!r} is not a factor from 0 to 2')
     given = form if isinstance(form, dict) else {k: min(form, _FORM_TOP.get(k, 2)) for k in FORM if k != 'fill'}
     odd = sorted(set(map(str, given)) - set(FORM))
     if odd: raise ValueError(f'from_cuts: no form called {", ".join(odd)}. There are: {", ".join(FORM)}')
@@ -263,7 +274,7 @@ _LENGTHS = ('eye_x', 'eye_z', 'eye_width', 'eye_height', 'nose_z', 'mouth_z', 'm
 
 
 def _check_build(size, at, segments, levels, ears):
-    if not isinstance(size, numbers.Real) or not size > 0: raise ValueError(f'from_cuts: size={size!r} is the height of the head in metres, over 0')
+    if isinstance(size, bool) or not isinstance(size, numbers.Real) or not 0 < size < math.inf: raise ValueError(f'from_cuts: size={size!r} is the height of the head in metres, over 0')
     if not (hasattr(at, '__len__') and len(at) == 3 and all(isinstance(v, numbers.Real) for v in at)): raise ValueError(f'from_cuts: at={at!r} is not a point (x, y, z)')
     for what, v, least in (('segments', segments, 8), ('levels', levels, 4)):
         if not isinstance(v, int) or not least <= v <= 1024: raise ValueError(f'from_cuts: {what}={v!r} is a whole number from {least} to 1024')
@@ -320,8 +331,11 @@ class Head:
     _line = None                    # the side line that profile() was given
     _SIDE = .3659                   # half the width of a head of no controls at the height of its ears (z .36)
 
+    _mm = None       # the height of the drawing a head from cuts was written in (from_cuts(mm=))
+
     def __init__(self, size=0.24, at=(0, 0, 0), jaw=None, cheeks=None, cranium=None, nose=None, material=None, name='head', segments=96, rows=80, age=None, face=None):
         self.size, self.at, self.age = size, Vector(at), age if age is not None else getattr(face, 'age', None)
+        if getattr(face, 'head_cuts', None): raise ValueError('Head: this face belongs to a head from cuts, and Head() would build another head. Use Head.from_cuts(face=it)')
         F = self.face = _face(age, face, dict(jaw=jaw, cheeks=cheeks, cranium=cranium, nose=nose))
         jaw, cheeks, cranium, nose = F['jaw'], F['cheeks'], F['cranium'], F['nose']
         # a plain head that was saved and loaded stays plain, unless something beyond its four own settings was changed since
@@ -375,18 +389,23 @@ class Head:
         mm: the height of the head on your drawing, chin to crown, in millimetres: rows (but the exponent), profile, ears' z and size and the
         lengths of face are then in millimetres of that drawing. size stays the size of the model.
         face= may be what load_face read from a saved head from cuts: rows, side line and form come with it."""
+        age, drawn_at = getattr(face, 'age', None), None
         if rows is None and getattr(face, 'head_cuts', None):             # a saved head from cuts: what is given beside it stands
             if mm: raise ValueError('from_cuts: a saved face is in head heights; leave mm= out')
             kept = face.head_cuts; rows = kept['rows']; profile = kept['profile'] if profile is None else profile; form = kept['form'] if form is None else form
-            face = dict(face)
+            drawn_at = kept.get('mm'); face = dict(face)
+        elif rows is None and isinstance(face, dict) and set(CONTROLS) <= set(face):
+            print('from_cuts: face= holds every control but no head: the standard head is built. To build a saved head, pass what load_face gave, unchanged, and change things beside it or after')
         _check_build(size, at, segments, levels, ears)
         if mm is not None:
             if not isinstance(mm, numbers.Real) or not 50 <= mm <= 2000: raise ValueError(f'from_cuts: mm={mm!r} is the height of the head on the drawing, chin to crown, such as 240')
             if rows is None: raise ValueError('from_cuts: mm= says in what rows are written; give rows')
-            rows = [(*(v / mm for v in r[:5]), *r[5:]) for r in _table('from_cuts', rows, ('z', 'half_width', 'front', 'back', 'widest', 'exponent'), 4)]
+            T = _table('from_cuts', rows, ('z', 'half_width', 'front', 'back', 'widest', 'exponent'), 4)
+            if abs(T[-1][0] - mm) > 1e-6 * mm: raise ValueError(f'from_cuts: mm={mm:g} is the height of the head on the drawing, but the top row is at {T[-1][0]:g}: give the crown\'s height as mm=, with the chin at 0')
+            rows = [(*(v / mm for v in r[:5]), *r[5:]) for r in T]; drawn_at = mm
             if profile is not None: profile = [tuple(v / mm for v in q) for q in _table('profile', profile, ('y', 'z', 'width'), 3)]
             if isinstance(face, dict): face = {k: v / mm if k in _LENGTHS and isinstance(v, numbers.Real) else v for k, v in face.items()}
-            if isinstance(ears, dict): ears = {k: v / mm if k in ('z', 'size') else v for k, v in ears.items()}
+            if isinstance(ears, dict): ears = {k: v / mm if k in ('z', 'size') and isinstance(v, numbers.Real) else v for k, v in ears.items()}
         if rows is not None and face is None:
             print('from_cuts: rows without face=: the drawn eyes, nose and mouth and the soft forms stand at the places of the standard head. Give face= the places on your drawing')
         if face is None or type(face) is dict:
@@ -396,12 +415,12 @@ class Head:
             profile = std['profile'] if profile is None else profile; form = std['form'] if form is None else form
             if face is None or isinstance(face, dict): face = {**std['face'], **(face or {})}
         T = _rows(rows)
-        self = cls.__new__(cls); self.size, self.at, self.age, self._cut = size, Vector(at), getattr(face, 'age', None), T
+        self = cls.__new__(cls); self.size, self.at, self.age, self._cut, self._mm, self._clamp = size, Vector(at), age, T, drawn_at, False
         odd = sorted(set(ears or ()) - {'z', 'size', 'out'})
         if odd: raise ValueError(f'from_cuts: ears= takes z, size and out, not {", ".join(map(str, odd))}')
         placed = {'ear_' + k: v for k, v in (ears or {}).items()}
         if placed and isinstance(face or {}, dict): face = {**(face or {}), **placed}
-        self.face, self.face_given = _face(None, face, {}), True
+        self.face, self.face_given = Face(_face(None, face, {})), True; self.face.of, self.face.age = self, age
         self.nose, self._side, self.form = self.face['nose'], lambda z: Head._SIDE, _form(form)
         z = [r[0] for r in T]
         self.w, front, self.back, self._mid, self._n = (_curve(list(zip(z, [r[i] for r in T]))) for i in range(1, 6))
@@ -415,9 +434,25 @@ class Head:
         self._points, self._form_given = profile if profile is None else [tuple(q) for q in profile], form
         if profile is not None: _on_front(self, profile)
         self._build(name, [(a, h) for h in zs for a in angles], segments, material)
-        folded = mesh_check.self_hits(self.mesh, quiet=True)['inside']
-        if folded: print(f'from_cuts: {folded} faces of {name} pass through the skin: the rows are too narrow, an exponent too high or a form too strong for each other')
+        self._unfold()
         return self
+
+    def _saved(self):
+        """What builds this head from cuts again."""
+        return {'rows': [list(r) for r in self._cut], 'profile': None if self._points is None else [list(q) for q in self._points], 'form': self.form, 'mm': self._mm}
+
+    def _move(self):
+        v = [self.point(a, z, 0, True) for a, z in self._grid]
+        for p, q in zip(self.mesh.data.vertices, v): p.co = q
+        self.mesh.data.update(); bpy.context.view_layer.update()
+        self.shape = [(p - self.at) / self.size for p in v]
+
+    def _unfold(self):
+        """Only a head that folds is built again, with the soft forms held before the widest place: a sound one keeps every point."""
+        folded = mesh_check.self_hits(self.mesh, quiet=True)['inside']
+        if folded and not self._clamp:
+            self._clamp = True; self._move(); folded = mesh_check.self_hits(self.mesh, quiet=True)['inside']
+        if folded: print(f'from_cuts: {folded} faces of {self.mesh.name} pass through the skin: the rows are too narrow, an exponent too high or a form too strong for each other')
 
     def face_mask(self, point, normal):
         """Where a face is lit as on an egg, for toon.round_normals(mask=): 1 on the front of the face, eased to 0 behind the widest place (the
@@ -438,26 +473,26 @@ class Head:
         """Nose, lips and chin from a side drawing: the middle line of the face goes through it, and what that adds fades out to each side.
         points: (y, z, width) from below to above, in head heights: y as in the model (negative is forward), z up from the chin, width how
         far to each side it still shows (head.mm turns millimetres into head heights). Call it before anything is drawn on the face."""
-        self._line = _side_line(points)
+        old, self._line = self._line, _side_line(points)
         try: _on_front(self, points)
-        except ValueError: self._line = None; raise
-        if hasattr(self, '_cut'): self._points = [tuple(q) for q in points]
-        v = [self.point(a, z, 0, True) for a, z in self._grid]
-        for p, q in zip(self.mesh.data.vertices, v): p.co = q
-        self.mesh.data.update(); bpy.context.view_layer.update()
-        self.shape = [(p - self.at) / self.size for p in v]
+        except ValueError: self._line = old; raise
+        if hasattr(self, '_cut'): self._points, self._clamp = [tuple(q) for q in points], False
+        self._move()
+        if hasattr(self, '_cut'): self._unfold()
         return self
 
     def mm(self, millimetres):
-        """Millimetres on this head in head heights."""
-        return millimetres / 1000 / self.size
+        """Millimetres in head heights: of the drawing on a head built with from_cuts(mm=), else of this head as it is built."""
+        return millimetres / (self._mm or self.size * 1000)
 
     def uv_mm(self, name='face mm'):
-        """A UV map in millimetres, seen from the front: u from the middle line (to the character's left), v up from the chin. A feature
-        measured on a front drawing lies at those numbers. The back of the head has the same numbers as the front."""
+        """A UV map in millimetres (as head.mm reads them), seen from the front: u from the middle line (to the character's left), v up from
+        the chin. A feature measured on a front drawing lies at those numbers. The back of the head has the same numbers as the front.
+        It is for painting, not for baked maps: a picture on it needs a scale of 1 over its own size in millimetres, and toon(normal_map=)
+        refuses it."""
         me = self.mesh.data; layer = me.uv_layers.get(name) or me.uv_layers.new(name=name, do_init=False)
         for loop in me.loops:
-            p = self.shape[loop.vertex_index]; layer.data[loop.index].uv = (p.x * self.size * 1000, p.z * self.size * 1000)
+            p = self.shape[loop.vertex_index]; per = 1 / self.mm(1); layer.data[loop.index].uv = (p.x * per, p.z * per)
         return layer
 
     def _formed(self, x, z, w):
@@ -506,7 +541,7 @@ class Head:
                 # pushed back, never past the widest place: at the chin's tip the skin would cross itself
                 back = lambda d: min(d, .8 * max(0.0, mid - y))
                 f = -self._formed(x, z, w) * min(1.0, c / .3)
-                y += back(f) if self.form['jaw'] > self.form['chin'] else f      # a jaw turned away with no round chin to hold it
+                y += back(f) if self._clamp else f      # held only on a head that folded without it (_unfold)
                 if self._line: y += back(self._traced(x, z) * min(1.0, c / .3))
             return Vector((x, y, z))
         mid = fr + min(w * 1.05, (bk - fr) * .5) if bk - fr > 1e-6 else fr
@@ -609,7 +644,7 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
     the fold of the lid and a brow. m: a dict of materials (white, iris, iris_low, pupil, glint, lash, brow). look moves the irises, from
     -1 to 1. open: 1 wide, 0.5 calm, 0 closed (a single curved lash). What is not given (x, z, width, height, tilt, open, brow) is the
     head's own (.face): its age and controls. mm: the x, z, width, height, brow and lash that you give are millimetres (x from the middle
-    line, z from the chin), as measured on a front drawing."""
+    line, z from the chin), as measured on a front drawing: head.mm says whose millimetres."""
     if mm: x, z, width, height, brow, lash = (None if v is None else head.mm(v) for v in (x, z, width, height, brow, lash))
     lash = .024 if lash is None else lash
     F = head.face; x = F['eye_x'] if x is None else x; z = F['eye_z'] if z is None else z; width = F['eye_width'] if width is None else width
@@ -1348,7 +1383,7 @@ def expressions(head, m, eye={}, lips={}):
             if kind == 'lash' and not low:                  # the upper lash comes down whole: a pen stroke is two rows of points, and keeps the distance between them
                 other = face(o.data.vertices[(v.index + half) % (2 * half)].co)[1]; to.append(head.on_face(x, line + (y - other) / 2, lifts['lash']))
             elif kind == 'fold': to.append(head.on_face(x, line + high * .30 + (y - z - high / 2) * .3, lifts['fold']))
-            else: to.append(head.on_face(x, line, -.004))    # and the rest goes just under the skin
+            else: to.append(head.on_face(x, line, _SHUT if hasattr(head, '_cut') else -.004))    # and the rest goes just under the skin
         key(o, 'blink.' + side, to)
     def swap(parts, name, other):
         by = {o.name.split('.')[0] + ('.L' if '.L' in o.name else '.R' if '.R' in o.name else ''): o for o in parts}

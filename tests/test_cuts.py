@@ -1,7 +1,7 @@
 """blender-character-modeling: a head from level cuts (figure.Head.from_cuts, profile, uv_mm, millimetres), the proportions of a drawn face
 (figure_check.face with table=, far_eye), and the egg normals of toon.round_normals on it. The drawing it builds from is our own.
 """
-SECONDS = 110
+SECONDS = 130
 import contextlib, io, json, math, os
 from harness import HERE, case, expect, near, flagged, reset, out, main, use
 use('blender-character-modeling', 'blender-cel-shading')
@@ -356,6 +356,7 @@ def _():
     low, own = lifts(True), lifts(False)
     for name in ('eye white.L', 'iris.L', 'pupil.L', 'lash.L', 'brow.L', 'nose', 'mouth'):
         expect(low[name][1] < .45 * own[name][1], f'{name} stands {low[name][1]:.4f} off a head from cuts and {own[name][1]:.4f} off the kit\'s')
+    for name in ('brow.L', 'nose', 'mouth'): expect(low[name][1] * .24 * 1000 < 1.0, f'{name} stands {low[name][1] * 240:.2f} mm off')
     expect(low['eye white.L'][0] > 0, f'the eye white goes under the skin: {low["eye white.L"][0]:.5f}')
     expect(low['eye white.L'][1] < low['iris.L'][1] < low['pupil.L'][1] < low['lash.L'][1], 'the layers are out of order')
     near(own['eye white.L'][1], .004, .0005, 'the kit head\'s eye white')
@@ -419,6 +420,77 @@ def _():
         expect(far < 2e-6, f'{name}: a point moved by {far * 1000:.4f} mm')
 
 
+@case('a half blink keeps the eye whole: every layer in front of the skin part shut, under it fully shut')
+def _():
+    def front(h, o, t):
+        K = o.data.shape_keys.key_blocks; pts = [a.co.lerp(b.co, t) for a, b in zip(K['Basis'].data, K['blink.' + o.name.split('.')[1]].data)]
+        hits = []
+        for p in o.data.polygons:
+            c = sum((pts[i] for i in p.vertices), Vector()) / len(p.vertices); ok, q, _, _ = h.mesh.ray_cast(Vector((c.x, c.y - 1, c.z)), Vector((0, 1, 0)))
+            if ok: hits.append(c.y < q.y - 1e-7)
+        return sum(hits) / len(hits)
+    for name, given in f.CUTS.items():
+        reset(); h = build(**given); parts = f.expressions(h, mats()); bpy.context.view_layer.update()
+        for o in parts:
+            if o.name.split('.')[0] not in ('eye white', 'iris', 'iris light', 'iris top', 'pupil', 'glint', 'glint low'): continue
+            for t in (.3, .5): expect(front(h, o, t) >= .98, f'{name}, blink {t}: {front(h, o, t):.0%} of {o.name} is in front of the skin')
+            expect(front(h, o, 1) == 0, f'{name}, shut: {front(h, o, 1):.0%} of {o.name} shows')
+
+
+@case('a drawing 200 mm high: what is drawn in its millimetres lands where it was measured, on a head of any size')
+def _():
+    rows = [(z * 200 / MM, w * 200 / MM, fr * 200 / MM, bk * 200 / MM, wd * 200 / MM, n) for z, w, fr, bk, wd, n in FRONT]
+    places = {k: v * (1 if k == 'mouth_width' else 1) * 200 for k, v in PLACES.items()}
+    for size in (.24, .2):
+        reset(); h = build(rows, face=places, mm=200, size=size, ears={'z': 75, 'size': 38}); near(h.mm(76), .38, 1e-9, 'mm')
+        near(h.face['ear_z'], 75 / 200, 1e-9, 'ears z'); near(h.face['ear_size'], .19, 1e-9, 'ears size')
+        parts = f.eyes(h, mats(), z=76, x=33, width=35, height=22, brow=28, mm=True); bpy.context.view_layer.update()
+        o = next(o for o in parts if o.name == 'eye white.L'); z = [(v.co.z - h.at.z) / h.size for v in o.data.vertices]
+        near((min(z) + max(z)) / 2, .38, .02, f'size {size}: the eyes')
+        top = max(abs(d.uv[1]) for d in h.uv_mm().data); near(top, 200, 1e-3, 'the map is in the millimetres of the drawing')
+    reset(); refused(('mm=200', 'top row'), lambda: f.Head.from_cuts(FRONT, mm=200))
+    path = out('mm_head.json'); h = build(rows, face=places, mm=200); f.save_face(h, path); reset(); near(build(face=f.load_face(path)).mm(76), .38, 1e-9, 'mm= was lost by saving')
+
+
+@case('a saved head from cuts comes back whole or says why not; nothing given beside it is lost')
+def _():
+    reset(); h = build(ROWS, face=PLACES, age=None) if False else build(ROWS, face=PLACES); h.profile(LINE); path = out('kept.json'); f.save_face(h, path)
+    got = f.load_face(path); expect(got.head_cuts['profile'] is not None, 'a line given by profile() was not saved')
+    reset(); refused(('from_cuts',), lambda: f.Head(face=got))
+    again = build(face=got, form=0, profile=None); expect(again.form == f._form(0), f'form= beside a saved head was dropped: {again.form}')
+    reset(); lined = build(face=got, profile=[(y - .01, z, w) for y, z, w in LINE]); near(lined._points[3][0], LINE[3][0] - .01, 1e-9, 'profile= beside a saved head was dropped')
+    reset(); aged = f.load_face(path); aged.age = 8; expect(build(face=aged).age == 8, 'the age of a saved head was lost')
+    reset(); whole = build(ROWS, face=PLACES); f.save_face(whole.face, path); expect(f.load_face(path).head_cuts['rows'][5] == list(ROWS[5]), 'save_face(h.face) lost the rows')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): build(face={**got, 'mouth_z': .14})
+    expect('no head' in said.getvalue(), f'nothing said: {said.getvalue()!r}')
+    with open(path) as fh: d = json.load(fh)
+    for bad in (5, {}, {**d['cuts'], 'rows': d['cuts']['rows'][:2]}):
+        with open(path, 'w') as fh: json.dump({**d, 'cuts': bad}, fh)
+        refused(('load_face', 'cannot be read'), lambda: f.load_face(path))
+    reset(); h = build(ROWS, profile=LINE, face=PLACES); line = h._line
+    refused(('side line',), lambda: h.profile([(.5, z, w) for _, z, w in LINE])); expect(h._line is line, 'a refused line took the good one with it')
+    refused(('side line',), lambda: build(ROWS, profile=[(y - .15, z, w) for y, z, w in LINE]))
+
+
+@case('rows that fold are built again held, so the kit\'s own rows are sound; an applied Subdivision is named for what it is')
+def _():
+    for age in (None, 'child', 'adult'):
+        reset(); rows = f.Head(age=age).cuts(); said = io.StringIO()
+        reset()
+        with contextlib.redirect_stdout(said): h = f.Head.from_cuts(rows)
+        expect(not mesh_check.self_hits(h.mesh, quiet=True)['inside'], f'{age}: its own rows fold: {said.getvalue()}')
+    reset(); h = build(); h.mesh.modifiers.new('s', 'SUBSURF').levels = 1; bpy.context.view_layer.objects.active = h.mesh; bpy.ops.object.modifier_apply(modifier='s')
+    notes = fc.face(h, quiet=True)['notes']
+    expect(flagged(notes, 'build it again') and not flagged(notes, 'control that was changed'), f'{notes}')
+    h = build(); h.uv_mm(); m = bpy.data.images.new('n', 4, 4); m.colorspace_settings.name = 'Non-Color'; m.pixels = [.5, .5, 1, 1] * 16
+    refused(('far outside',), lambda: toon.toon('skin', '#f0d0c0', normal_map=m, on=[h.mesh]))
+    refused(('chin=',), lambda: toon.round_normals(h.mesh, chin='a')); refused(('mask=',), lambda: toon.round_normals(h.mesh, mask=3))
+    refused(('widths=',), lambda: toon.round_normals(h.mesh, widths=[('a', 1)])); refused(('smooth=',), lambda: toon.round_normals(h.mesh, smooth=True))
+    for kw in (dict(size=True), dict(size=math.inf), dict(form=True)): refused((next(iter(kw)) + '=',), lambda: build(ROWS, **kw))
+    refused(('ear_z',), lambda: build(FRONT, mm=MM, ears={'z': 'a'}))
+
+
 @case('a subdivided head from cuts is told, with advice that gives a sound head')
 def _():
     reset(); h = build(); expect(not flagged(fc.face(h, quiet=True)['notes'], 'modifier'), 'told without a modifier')
@@ -441,8 +513,11 @@ def _():
     reset(); said = io.StringIO()
     with contextlib.redirect_stdout(said): h = f.Head.from_cuts(ROWS, profile=LINE, face=PLACES)
     expect(not said.getvalue() and not mesh_check.self_hits(h.mesh, quiet=True)['inside'], f'the drawing: {said.getvalue()}')
-    with contextlib.redirect_stdout(said): f.Head.from_cuts([(z, w * .55, fr * .7, bk * .7, wd * .7, 10) for z, w, fr, bk, wd, n in ROWS], face=PLACES)
-    expect('pass through the skin' in said.getvalue(), f'nothing said while building a folded head: {said.getvalue()!r}')
+    keep = mesh_check.self_hits; mesh_check.self_hits = lambda *a, **k: {'inside': 3}      # whatever stays folded after being held is said
+    try:
+        with contextlib.redirect_stdout(said): folded = f.Head.from_cuts(ROWS, face=PLACES, **COARSE)
+    finally: mesh_check.self_hits = keep
+    expect('3 faces' in said.getvalue() and 'pass through the skin' in said.getvalue() and folded._clamp, f'nothing said while building a folded head: {said.getvalue()!r}')
     with contextlib.redirect_stdout(said := io.StringIO()): f.Head.from_cuts(ROWS)
     expect('without face=' in said.getvalue(), 'nothing said of the places')
 
