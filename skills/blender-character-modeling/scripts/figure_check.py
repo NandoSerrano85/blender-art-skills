@@ -592,6 +592,25 @@ _DRAWN = ('eye white', 'iris', 'iris light', 'iris top', 'pupil', 'glint', 'glin
 _PAIRED = ('eye white', 'lash', 'lower lash', 'fold', 'brow', 'crease', 'ear', 'ear in')      # the same on both sides; the irises and glints move with the look
 
 
+def far_eye(head, parts, turn=30):
+    """How wide the far eye still is with the head turned by `turn` degrees, as a share of its width from the front: 1 is all of it. It is
+    what can be seen: what the turn hides behind the nose or round the side of the head does not count. None without figure's eyes in parts."""
+    frame = _frame(head); eye = [o for o in parts if o.type == 'MESH' and o.name.split('.')[0] == 'eye white' and 'R' in o.name.split('.')[1:]]
+    if frame is None or not eye: return None
+    P = _own(frame, head.mesh); tree = BVHTree.FromPolygons(P, [tuple(p.vertices) for p in head.mesh.data.polygons])
+    points = []
+    for o in eye:
+        V = _own(frame, o)
+        for poly in o.data.polygons:
+            v = [V[i] for i in poly.vertices]
+            for i in range(1, len(v) - 1):
+                points += [v[0] + (v[i] - v[0]) * (a / 6) + (v[i + 1] - v[0]) * (b / 6) for a in range(7) for b in range(7 - a)]
+    def wide(angle):
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle)); toward = Vector((s, -c, 0))       # the camera goes round to the character's left
+        return len({round((p.x * c + p.y * s) / .002) for p in points if tree.ray_cast(p + toward * 1e-4, toward)[0] is None})
+    return wide(turn) / wide(0)
+
+
 def face(head, parts=(), age=None, quiet=False):
     """Is a head of figure.Head sound, and is it the age it is meant to be? head: the Head. parts: what is drawn or set on it. Judged are the
     parts that figure makes, by their names (eyes, brows, mouth, nose, ears); anything else (hair, glasses, a beard, an earring) is left

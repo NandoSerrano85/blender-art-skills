@@ -4,7 +4,8 @@ Faces look toward -Y, up is +Z, the character's left is +X. Head units: the head
     import figure as f
     h = f.Head(size=.24, at=(0,0,1.36))                              # h.mesh; tune with jaw=, cheeks=, cranium=, nose=
     k = f.Head(age='elder', face={'jowl': .5})                       # or an age, and named controls (CONTROLS); save_face, load_face
-    f.eyes(h, dict(white=, iris=, iris_low=, pupil=, glint=, lash=, brow=))
+    d = f.Head.from_cuts(rows, profile=line)                          # a head to match a drawing: measured cuts and a side line
+    f.eyes(h, dict(white=, iris=, iris_low=, pupil=, glint=, lash=, brow=))      # mm=True: in millimetres off the drawing
     f.hair(h, mat, fringe=7, length=.2, part=.15)
     b = f.body(height=1.6, heads=6)                                   # b.mesh, b.joints (ready for a rig)
     c = f.body(age='child')                                           # or an age: 'infant' to 'elder', or years; heads= still wins
@@ -187,6 +188,36 @@ def _fold_line(F):
     return (.046 * F['nose_width'], F['nose_z'] + .004), (F['mouth_width'] / 2 + .062, F['mouth_z'] - .002)
 
 
+def _table(who, rows, names, least):
+    """rows as tuples of finite numbers, or a sentence that says what is wrong."""
+    try: T = [tuple(r) for r in rows]
+    except TypeError: T = None
+    if T is None or len(T) < least: raise ValueError(f'{who}: at least {least} rows of ({", ".join(names)})')
+    for i, r in enumerate(T):
+        if len(r) != len(names) or not all(isinstance(v, numbers.Real) and math.isfinite(v) for v in r): raise ValueError(f'{who}: row {i} is not {len(names)} numbers ({", ".join(names)}): {r!r}')
+    return T
+
+
+def _rows(rows):
+    T = _table('from_cuts', rows, ('z', 'half_width', 'front', 'back', 'widest', 'exponent'), 4)
+    z = [r[0] for r in T]
+    if z[0] != 0 or z[-1] != 1 or any(b <= a for a, b in zip(z, z[1:])): raise ValueError('from_cuts: the heights of the rows must rise from 0 (chin) to 1 (crown)')
+    for h, w, front, back, widest, n in T:
+        if not 0 < w < 1: raise ValueError(f'from_cuts: half_width {w:g} at height {h:g} is not over 0 and under 1 head height (millimetres? head.mm turns them)')
+        if not -front <= widest <= back or back + front <= 0: raise ValueError(f'from_cuts: at height {h:g} the widest place ({widest:g}) must lie between the front (y {-front:g}) and the back (y {back:g})')
+        if not 1.5 <= n <= 10: raise ValueError(f'from_cuts: exponent {n:g} at height {h:g} is outside 1.5 to 10 (2 is an ellipse)')
+    return T
+
+
+def _side_line(points):
+    T = _table('profile', points, ('y', 'z', 'width'), 3)
+    y, z, wide = zip(*T)
+    if any(b <= a for a, b in zip(z, z[1:])): raise ValueError('profile: the points must rise, z after z: from the chin up')
+    if min(wide) <= 0: raise ValueError('profile: every width must be over 0')
+    if max(map(abs, y)) > 1 or min(z) < -.05 or max(z) > 1: raise ValueError('profile: y and z are in head heights (millimetres? head.mm turns them)')
+    return z[0], z[-1], _curve(list(zip(z, y))), _curve(list(zip(z, wide)))
+
+
 class Head:
     """An illustrated head: big cranium, small chin, flat face planes, and the shallow eye sockets that make drawn eyes sit in the face.
     jaw 0 is a sharp chin, 1 a square one. cheeks widens the lower face (young, cute). nose is the size of the tip. Realistic heads need
@@ -195,8 +226,10 @@ class Head:
     (CONTROLS); what is given by hand wins over the age. jaw=, cheeks=, cranium= and nose= set the controls of those names, and have no
     range; with them alone the ears sit where they always did, while age= or face= set the lobe on the skin and let hair() make room for
     the ears. The controls in use are .face, and eyes(), mouth(), nose(), ears() and hair() take their places and sizes from
-    it unless you pass your own."""
+    it unless you pass your own.
+    A head that has to match a drawing comes from Head.from_cuts instead."""
 
+    _line = None                    # the side line that profile() was given
     _SIDE = .3659                   # half the width of a head of no controls at the height of its ears (z .36)
 
     def __init__(self, size=0.24, at=(0, 0, 0), jaw=None, cheeks=None, cranium=None, nose=None, material=None, name='head', segments=96, rows=80, age=None, face=None):
@@ -224,15 +257,94 @@ class Head:
         self.back = lambda z: F['depth'] * back(z)
         self.nose = nose
         zs = [(.5 - .5 * math.cos(math.pi * i / rows)) * .55 + .45 * i / rows for i in range(rows + 1)]
-        v = [self.point(6.283185 * j / segments, z, 0, True) for z in zs for j in range(segments)]
+        self._build(name, [(6.283185 * j / segments, z) for z in zs for j in range(segments)], segments, material)
+
+    def _build(self, name, grid, segments, material):
+        """Rings of `segments` points from the chin to the crown, closed at both ends. grid: (angle, height) of every point."""
+        self._grid, rows = grid, len(grid) // segments - 1
+        v = [self.point(a, z, 0, True) for a, z in grid]
         f = [(i * segments + j, i * segments + (j + 1) % segments, (i + 1) * segments + (j + 1) % segments, (i + 1) * segments + j) for i in range(rows) for j in range(segments)]
         f += [tuple(range(segments))[::-1], tuple(range(rows * segments, (rows + 1) * segments))]
         self.mesh = build.add(name, v, f, material=material)
-        self.shape = [(p - self.at) / size for p in v]        # the points as built, in head units and in the mesh's order: figure_check.face finds the head by them
+        self.shape = [(p - self.at) / self.size for p in v]        # the points as built, in head units and in the mesh's order: figure_check.face finds the head by them
+
+    @classmethod
+    def from_cuts(cls, rows, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None):
+        """A head from level cuts measured off drawings, chin to crown. The method (a table of cuts with an exponent each, a traced side line,
+        coordinates in millimetres) is Andrew DiZenzo's anime-pilot (MIT, references/anime-pilot-licence.txt); the code is ours.
+
+        rows: (z, half_width, front, back, widest, exponent), all in head heights. z from 0 (chin) to 1 (crown), rising; front and back: how
+        far the cut reaches before and behind the head's axis; widest: the y of its widest place (negative is toward the face); exponent: the
+        outline of the front half, 2 an ellipse, more a flatter face that turns harder at the temples. The back half stays that of Head().
+        Heights between two rows are eased. head.cuts() gives the rows of any head, so one of the kit's can be the start.
+        profile: the side line of nose, lips and chin, as head.profile takes it. ears: {'z':, 'size':, 'out':} as in CONTROLS; f.ears builds them.
+        face: CONTROLS that place what is drawn on the head (eye_z, mouth_z ...). The controls that shape the skin do nothing here: rows do."""
+        T = _rows(rows)
+        self = cls.__new__(cls); self.size, self.at, self.age, self._cut = size, Vector(at), getattr(face, 'age', None), T
+        odd = sorted(set(ears or ()) - {'z', 'size', 'out'})
+        if odd: raise ValueError(f'from_cuts: ears= takes z, size and out, not {", ".join(map(str, odd))}')
+        self.face, self.face_given = _face(None, face, {'ear_' + k: (ears or {}).get(k) for k in ('z', 'size', 'out')}), True
+        self.nose, self._side = self.face['nose'], lambda z: Head._SIDE
+        z = [r[0] for r in T]
+        self.w, front, self.back, self._mid, self._n = (_curve(list(zip(z, [r[i] for r in T]))) for i in range(1, 6))
+        self.front = lambda h: -front(h)
+        heights = [r[0] for r in T]
+        if profile is not None:
+            self._line = _side_line(profile); heights += [q[1] for q in profile if 0 <= q[1] <= 1]
+        even = [(.5 - .5 * math.cos(math.pi * i / levels)) * .55 + .45 * i / levels for i in range(levels + 1)]
+        zs = sorted(set(heights) | {h for h in even if min(abs(h - k) for k in heights) > .003})
+        angles = [(t := 6.283185307179586 * j / segments) - .2 * math.sin(2 * t) for j in range(segments)]       # closer in front and behind
+        self._build(name, [(a, h) for h in zs for a in angles], segments, material)
+        return self
+
+    def cuts(self, heights=None):
+        """The skull of this head as rows for from_cuts: without eye sockets, nose or lips. For a head from cuts, its own rows."""
+        if heights is None:
+            if hasattr(self, '_cut'): return [tuple(r) for r in self._cut]
+            heights = (0, .006, .012, .022, .033, .045, .07, .10, .13, .17, .22, .26, .33, .39, .42, .46, .50, .55, .58, .62, .68, .74, .80, .87, .90, .93, .955, .965, .985, 1)
+        return [(z, self.w(z), -(q := self.local(0, z)).y, self.local(math.pi, z).y, self.local(math.pi / 2, z).y, 2.35) for z in heights]
+
+    def profile(self, points):
+        """Nose, lips and chin from a side drawing: the middle line of the face goes through it, and what that adds fades out to each side.
+        points: (y, z, width) from below to above, in head heights: y as in the model (negative is forward), z up from the chin, width how
+        far to each side it still shows (head.mm turns millimetres into head heights). Call it before anything is drawn on the face."""
+        self._line = _side_line(points)
+        v = [self.point(a, z, 0, True) for a, z in self._grid]
+        for p, q in zip(self.mesh.data.vertices, v): p.co = q
+        self.mesh.data.update(); bpy.context.view_layer.update()
+        self.shape = [(p - self.at) / self.size for p in v]
+        return self
+
+    def mm(self, millimetres):
+        """Millimetres on this head in head heights."""
+        return millimetres / 1000 / self.size
+
+    def uv_mm(self, name='face mm'):
+        """A UV map in millimetres, seen from the front: u from the middle line (to the character's left), v up from the chin. A feature
+        measured on a front drawing lies at those numbers. The back of the head has the same numbers as the front."""
+        me = self.mesh.data; layer = me.uv_layers.get(name) or me.uv_layers.new(name=name, do_init=False)
+        for loop in me.loops:
+            p = self.shape[loop.vertex_index]; layer.data[loop.index].uv = (p.x * self.size * 1000, p.z * self.size * 1000)
+        return layer
+
+    def _traced(self, x, z):
+        """How far forward or back (y) the side line moves the skin at x, z."""
+        z0, z1, ys, wide = self._line
+        k = max(z0, min(z1, z)); out = abs(z - k) / .04; t = abs(x) / wide(k)
+        if out >= 1 or t >= 1: return 0.0
+        line, self._line = self._line, None
+        try: d = ys(k) - self.local(0, k, True).y
+        finally: self._line = line
+        return d * (1 - t * t) ** 2 * (1 - out * out) ** 2
 
     def local(self, a, z, features=False):
         """Angle a round the head (0 the middle of the face, 90 degrees the character's left), height z from chin 0 to crown 1."""
         zz = max(0, min(1, z)); w, fr, bk = self.w(zz), self.front(zz), self.back(zz)
+        if hasattr(self, '_cut'):
+            mid, s, c = self._mid(zz), math.sin(a), math.cos(a); n = self._n(zz) if c > 0 else 2.35
+            r = (abs(s) ** n + abs(c) ** n) ** (-1 / n); x, y = w * s * r, mid + ((mid - fr) if c > 0 else (bk - mid)) * -c * r
+            if features and c > 0 and self._line: y += self._traced(x, z)
+            return Vector((x, y, z))
         mid = fr + min(w * 1.05, (bk - fr) * .5) if bk - fr > 1e-6 else fr
         s, c = math.sin(a), math.cos(a); p = 2 / 2.35
         x = w * math.copysign(abs(s) ** p, s)
@@ -254,6 +366,7 @@ class Head:
                 t = max(0, min(1, (q - a0).dot(d) / d.length_squared)); off = q - a0 - d * t; side = (off.x * -d.y + off.y * d.x) / d.length
                 y += F['fold'] * math.sin(math.pi * (.08 + .84 * t)) * (.010 * math.exp(-(off.length / .018) ** 2) - .005 * math.exp(-((side - .028) / .022) ** 2 - (off.length - abs(side)) ** 2 / .0004))
             if self.face_given: y = smooth + (y - smooth) * min(1.0, c / .3)     # the features run out toward the side, alike on both
+        if features and c > 0 and self._line: y += self._traced(x, z)
         return Vector((x, y, z))
 
     def point(self, a, z, out=0.0, features=False):
@@ -271,8 +384,10 @@ class Head:
         if not ok: p, n = self.at + Vector((x, self.front(max(0, min(1, z))) * .6, z)) * self.size, Vector((0, -1, 0))
         return p + Vector((0, -1, 0)) * lift * self.size
 
-    def decal(self, name, outline, material, lift, rings=6):
-        """A flat drawn shape, any simple outline that can see its own middle, laid on the face. Stack them with growing lift: 0.004, 0.006 ..."""
+    def decal(self, name, outline, material, lift, rings=6, mm=False):
+        """A flat drawn shape, any simple outline that can see its own middle, laid on the face. Stack them with growing lift: 0.004, 0.006 ...
+        mm: outline and lift are millimetres from the middle line and the chin."""
+        if mm: outline, lift = [(self.mm(x), self.mm(z)) for x, z in outline], self.mm(lift)
         n = len(outline); cx, cz = sum(p[0] for p in outline) / n, sum(p[1] for p in outline) / n
         v = [self.on_face(cx, cz, lift)] + [self.on_face(cx + (x - cx) * r / rings, cz + (z - cz) * r / rings, lift) for r in range(1, rings + 1) for x, z in outline]
         f = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)] + [(1 + (r - 1) * n + i, 1 + r * n + i, 1 + r * n + (i + 1) % n, 1 + (r - 1) * n + (i + 1) % n) for r in range(1, rings) for i in range(n)]
@@ -289,8 +404,9 @@ class Head:
         if sum(p.normal.y for p in o.data.polygons) > 0: o.data.flip_normals()
         return o
 
-    def stroke(self, name, line, widths, material, lift, steps=8):
-        """A pen stroke on the face with a width at each point: lashes, brows, mouth, wrinkles."""
+    def stroke(self, name, line, widths, material, lift, steps=8, mm=False):
+        """A pen stroke on the face with a width at each point: lashes, brows, mouth, wrinkles. mm: line, widths and lift in millimetres."""
+        if mm: line, widths, lift = [(self.mm(x), self.mm(z)) for x, z in line], [self.mm(w) for w in widths], self.mm(lift)
         P = [Vector((x, z, 0)) for x, z in line]; L = build.spline(P, steps); m = len(L) - 1; A, B = [], []
         for i, p in enumerate(L):
             t = i / m * (len(widths) - 1); k = min(int(t), len(widths) - 2); w = widths[k] + (widths[k + 1] - widths[k]) * (t - k)
@@ -323,11 +439,14 @@ def _column(poly, x):
     return (min(cut), max(cut)) if cut else None
 
 
-def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0), open=None, brow=None, brow_tilt=6, lash=.024):
+def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0), open=None, brow=None, brow_tilt=6, lash=None, mm=False):
     """Drawn anime eyes in layers: white, iris with a lit lower half, pupil, two glints, a heavy upper lash with a flick, a light lower lash,
     the fold of the lid and a brow. m: a dict of materials (white, iris, iris_low, pupil, glint, lash, brow). look moves the irises, from
     -1 to 1. open: 1 wide, 0.5 calm, 0 closed (a single curved lash). What is not given (x, z, width, height, tilt, open, brow) is the
-    head's own (.face): its age and controls."""
+    head's own (.face): its age and controls. mm: the x, z, width, height, brow and lash that you give are millimetres (x from the middle
+    line, z from the chin), as measured on a front drawing."""
+    if mm: x, z, width, height, brow, lash = (None if v is None else head.mm(v) for v in (x, z, width, height, brow, lash))
+    lash = .024 if lash is None else lash
     F = head.face; x = F['eye_x'] if x is None else x; z = F['eye_z'] if z is None else z; width = F['eye_width'] if width is None else width
     height = F['eye_height'] if height is None else height; tilt = F['eye_tilt'] if tilt is None else tilt
     brow = F['brow_height'] if brow is None else brow; open = 1.0 - .4 * F['lid'] if open is None else open
@@ -373,9 +492,10 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
     return made
 
 
-def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0):
+def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0, mm=False):
     """m: dict(line=, inside=, tongue=). open 0 is a line, 1 a happy open mouth. z, width and smile not given are the head's own. A head with
-    a fold (.face['fold']) gets it drawn too, one line on each side in m['fold'] ('crease.L', 'crease.R')."""
+    a fold (.face['fold']) gets it drawn too, one line on each side in m['fold'] ('crease.L', 'crease.R'). mm: z, width and x in millimetres."""
+    if mm: z, width, x = (None if v is None else head.mm(v) for v in (z, width, x))
     F = head.face; z = F['mouth_z'] if z is None else z; width = F['mouth_width'] if width is None else width; smile = F['mouth_curve'] if smile is None else smile
     full = .4 + .6 * F['lips']
     c = lambda u: z + smile * .030 * (u * u - .45)
@@ -394,9 +514,10 @@ def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0):
     return creases + [inside, head.decal('tongue', t, m['tongue'], .008), head.stroke('lip', top[::4] + [top[-1]], [w * full for w in (.003, .0075, .0075, .003)], m['line'], .011)]
 
 
-def nose(head, material, z=None, size=None, side=1):
+def nose(head, material, z=None, size=None, side=1, mm=False):
     """The nose of a drawn face: one short tick on the shadow side. Give the head nose=0.4 and soften its normals, so that no crumbs of shading
-    collect round it. z and size not given are the head's own."""
+    collect round it. z and size not given are the head's own. mm: z in millimetres from the chin; size stays a factor."""
+    if mm and z is not None: z = head.mm(z)
     z = head.face['nose_z'] if z is None else z; size = head.face['nose_width'] if size is None else size
     return [head.stroke('nose', [(side * .004 * size, z + .030 * size), (side * .015 * size, z + .006 * size), (side * .002 * size, z - .004 * size)], [.001, .0075 * size, .002], material, .010)]
 
