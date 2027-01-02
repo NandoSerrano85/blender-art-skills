@@ -15,7 +15,7 @@ What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check
 import colorsys, hashlib, math, numbers
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'toon.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-import finding
+import finding, leaving
 from finding import note
 from mathutils import Vector
 
@@ -45,6 +45,103 @@ def light_of(color, amount=0.35):
     h, s, v = colorsys.rgb_to_hsv(r, g, b)
     d = ((0.13 - h + 0.5) % 1.0) - 0.5
     return '#%02x%02x%02x' % tuple(round(x * 255) for x in colorsys.hsv_to_rgb((h + d * 0.06) % 1, s * (1 - amount * 0.7), v + (1 - v) * amount))
+
+
+# ------------------------------------------------------------------ what a thing is made of
+# The multiples of the lit paint, on the numbers of '#rrggbb' as the screen shows them. A shade colour by material after Andrew DiZenzo's
+# anime-pilot (MIT, https://github.com/andrewtdiz/anime-pilot), as issue 135 records it; the light ends of cloth and skin, the steps and the
+# line tints are ours, chosen by eye.
+SHADE_OF = {'skin': ((.927, .765, .78), (.80, .74, .78)), 'cloth': ((.79, .78, .92), (.62, .62, .76)),      # two rows: (light paint, dark paint)
+            'gear': (.52, .52, .64), 'hair': (.60, .60, .74)}
+BETWEEN = {'skin': (.40, .88), 'cloth': (.20, 1.0)}        # the brightness of the paint at which the dark and the light row hold alone
+STEP_OF = {'skin': (.04, .014), 'cloth': (.02, .012), 'gear': (.02, .012), 'hair': (.04, .012)}      # (at, soft): one hard step; softer is soft=, by hand
+LINE_OF = {'skin': (.58, .33, .29), 'cloth': (.38, .36, .48), 'gear': (.30, .29, .38), 'hair': (.40, .37, .50), None: (.38, .34, .44)}
+CEILING = .97                                              # of white on the screen (247 of 255): no channel of cloth is painted brighter, so white does not burn out or bloom
+
+
+def _rgb(color):
+    if isinstance(color, str): return tuple(int(color.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    return tuple(12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055 for x in tuple(color)[:3])      # given as linear light, as lin() takes it
+
+
+def _times(color, factors): return _hex_of(a * b for a, b in zip(_rgb(color), factors))
+
+
+def _capped(color, ceiling):
+    p = _rgb(color)
+    return _hex_of(x * ceiling / max(p) for x in p) if ceiling < 1 and max(p) > ceiling else color
+
+
+def _hex_of(rgb): return '#%02x%02x%02x' % tuple(round(min(1.0, max(0.0, x)) * 255) for x in rgb)
+
+
+def _kind(kind):
+    if kind is not None and kind not in SHADE_OF: raise ValueError(f'kind={kind!r}: one of {", ".join(sorted(SHADE_OF))}, or None')
+    return kind
+
+
+def kind_shade(color, kind):
+    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender, black cloth deep blue. A warm paint of cloth,
+    gear or hair shades warm. 'skin' is for human skin: a green or blue one takes shadow= by hand. -> '#rrggbb'"""
+    p = _rgb(color); m = SHADE_OF[_kind(kind)]
+    if kind in BETWEEN:
+        low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (_luma(p) - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
+    shade = tuple(a * b for a, b in zip(p, m))
+    return _hex_of(_warm(p, shade)) if kind != 'skin' else _hex_of(shade)
+
+
+def _luma(rgb): return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]
+
+
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _warm(paint, cool, line=False):
+    """A cool factor cancels the colour of a cream or a beige and leaves grey, and turns a yellow olive. A warm paint (red through yellow)
+    takes a warm tint in its place: all of it from a little saturation up, none for a neutral paint, and every step between is gradual, so
+    that two near paints have near shades. Red, orange and brown of full colour keep the cool one. cool: what the kind's factor gave.
+    line: for the ink, which stays as dark as it was."""
+    h, s, v = colorsys.rgb_to_hsv(*paint); h = (h * 360 + 180) % 360 - 180
+    yellow = _smooth((h - 18) / 24)
+    r, g, b = paint
+    red_over_blue = (max(r, (r + g) / 2) - b) / max(v, .3)       # how warm or yellow the paint is: 0 for a neutral one, and it grows evenly from there
+    share = _smooth((red_over_blue - .02) / .07) * (yellow + (1 - yellow) * (1 - _smooth((s - .3) / .3)))
+    if not share: return _greened(paint, cool, cool, line)
+    green = .87 - .125 * _smooth((s - .2) / .2)          # of red, at most: under .75 for a yellow of any strength, or it reads olive
+    capped = 1 - _smooth((h - 62) / 18)                  # past yellow the paint is green, and keeps its green
+    warm = (r, g * .86 + min(0.0, green * r - g * .86) * capped, b * .80)
+    if line: k = max(cool) / max(warm)
+    else:
+        k = _luma(cool) / max(_luma(warm), 1e-6)            # as bright as the cool shade, and a strong yellow brighter: honey, amber
+        k += max(0.0, .68 - k) * _smooth((v - .75) / .2)    # a pale paint in a dark shade looks like another material
+        k += max(0.0, min(.82, max(.65, .95 - .3 * s)) - k) * yellow * _smooth((s - .1) / .4)
+    r, g, b = (c + (min(1.0, w * k) - c) * share for c, w in zip(cool, warm))
+    if not line:                     # half way from the cool tint to the warm one a pale yellow would pass through grey: taken through rose instead
+        g -= max(0.0, .08 * _smooth(share * 6) * max(r, g, b) - (max(r, g, b) - min(r, g, b)))
+    return _greened(paint, (r, g, b), cool, line)
+
+
+def _greened(paint, shade, cool, line):
+    """From yellow on to green a warm tint turns a paint tan, and a cool factor leaves olive dull: the shade goes over to what shadow_of(paint)
+    does for a green, which keeps it a green, as dark as the kind made it (cool). All of it from hue 75, none up to 55; a dim yellow-green (olive) goes
+    over sooner, by hue 60. Not for a paint of little colour, and done with by hue 180, where blue begins."""
+    h, s, v = colorsys.rgb_to_hsv(*paint); h *= 360
+    olive = _smooth((s - .35) / .3) * (1 - _smooth((v - .6) / .3))
+    share = _smooth((h + 12 * olive - 55) / 20) * (1 - _smooth((h - 150) / 30)) * _smooth((s - .02) / .09)
+    if not share: return shade
+    green = colorsys.hsv_to_rgb((h + (252 - h) * .10 * _smooth((h - 60) / 20)) / 360, min(1.0, max(.1, s * 1.18)), v * .74)      # shadow_of, but olive is not turned
+    k = max(cool) / max(max(green), 1e-6) if line else _luma(shade) / max(_luma(green), 1e-6)      # as bright as the warm one it takes over from
+    r, g, b = (a + (min(1.0, c * k) - a) * share for a, c in zip(shade, green))
+    if not line: b -= max(0.0, .07 * _smooth(share * 6) * max(r, g, b) - (max(r, g, b) - min(r, g, b)))      # nor grey on the way to green
+    return r, g, b
+
+
+def line_of(color, kind=None):
+    """The ink round a paint: a dark tint of it, warmer on skin. -> '#rrggbb'"""
+    p = _rgb(color); line = tuple(a * b for a, b in zip(p, LINE_OF[_kind(kind)]))
+    return _hex_of(_warm(p, line, line=True)) if kind != 'skin' else _hex_of(line)
 
 
 def setup(size=(1600, 1200), transparent=False, supersample=1):
@@ -201,10 +298,19 @@ def _driven(n, obj):
     return n.v('NORMALIZE', vec.outputs[0])
 
 
-def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
+def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
          fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None, layers=(),
-         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=()):
+         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=(), kind=None, ceiling=None, lift=None):
     """One flat material.
+    Colours are '#rrggbb' or linear numbers, as lin() takes them; numbers are kept to 8 bits unless over 1 (a glow).
+    kind: what it is made of, 'skin', 'cloth', 'gear' or 'hair'. Without shadow= the kind makes the shade from the paint (kind_shade), and
+    without at= and soft= it gives the step, hard for all four (a wider one is soft=, by hand). ink(tint=True) reads the kind too.
+    Two near paints on either side of warm and cool (two off-whites) can shade visibly apart: give them one shadow=.
+    ceiling: a paint with a channel above this share of white on the screen is scaled down until it is not ('cloth': 0.97; 1 is no ceiling;
+    0.945 is 0.88 of linear light, for an engine with bloom). It dims any bright cloth, a full yellow or red as well as white. It keeps
+    paint from burning out and from bloom; it does not make a highlight on white easy to see: tint highlight= or darken the cloth for that.
+    It works on color and on layers=. lift: shade that faces the viewer is this much lighter, as a second flat tone that stays under the
+    lit paint (none unless asked; 0.1 is a start); not with picture= or layers=.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
     fade: (colour, z_low, z_high), a soft wash up the object in world height, like an airbrush over the cel.
@@ -212,7 +318,8 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     paint: name of a grey vertex colour, 0.5 neutral, that pushes parts into light or shadow whatever the lamp does.
     band: (z, height, colour) the jagged halo of light on anime hair.
     picture: a colour picture placed by UVs, for a painted or baked surface; it must hold no light of its own (bake_hero_asset takes it out).
-    color is then the one colour that stands for it: its shadow is turned and darkened the way shadow_of(color) is.
+    color is then the one colour that stands for it: its shadow is turned and darkened the way the shade of color is (shadow_of, or with
+    kind= kind_shade: one multiplier for the whole picture, so a yellow stand-in colour shades the white and blue parts of it warm too).
     layers: [(attribute, colour) or (attribute, colour, shadow), ...], other colours painted over color where that point attribute (0 to 1) is over a half, each
     over those before it, with a torn edge about a metre wide: a drawn ground from the masks of a layered one, e.g. ('mask.path', '#e2c98c').
     normal_map: a baked tangent normal map (an image or a path; OpenGL, read as data) on the mesh's UV map. It moves the edge of the shadow
@@ -228,6 +335,18 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     put when the camera moves, and when the figure turns; to fix it to the camera or to a figure, give
     the name of an empty made by light(direction, name=...) and parent that."""
     if normal_mask is not None and normal_map is None: raise ValueError('normal_mask without normal_map: there is nothing for it to hold back')
+    _kind(kind)
+    as_hex = lambda c: c if isinstance(c, str) else _hex_of(_rgb(c))      # linear numbers, as lin() takes them: kept as '#rrggbb' for the line and the check
+    over = lambda c: None if c is None or c is True or isinstance(c, str) or max(tuple(c)[:3]) <= 1 else tuple(c)[:3]
+    glow, glow_shadow, glow_deep = over(color), over(shadow), over(deep)      # over 1 is a glow: the nodes keep the numbers, the record cannot
+    color = as_hex(color); shadow = as_hex(shadow) if shadow else shadow; deep = as_hex(deep) if deep and deep is not True else deep
+    step = STEP_OF.get(kind, (0.02, 0.012)); at = step[0] if at is None else at; soft = step[1] if soft is None else soft
+    ceiling = (CEILING if kind == 'cloth' else 1.0) if ceiling is None else ceiling
+    lift = 0.0 if lift is None else lift
+    if not 0 < ceiling <= 1: raise ValueError(f'ceiling={ceiling}: the brightest that paint may be, over 0 to 1 (1 is no ceiling)')
+    if not 0 <= lift <= 1: raise ValueError(f'lift={lift}: how much lighter the shade is where it faces the viewer, from 0 to 1')
+    if lift and (picture or layers): raise ValueError('lift= lightens one shade colour: leave it out with picture= or layers=')
+    color = _capped(color, ceiling)
     bumps = _normal_picture(normal_map) if normal_map is not None else None
     hold = _data_picture(normal_mask, 'normal_mask') if normal_mask is not None else None
     aim = _direction(rim_from) if rim_from is not None else None
@@ -243,6 +362,8 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         worn = [o for o in bpy.data.objects if o.type == 'MESH' and any(s.material and s.material.name == name for s in o.material_slots)]
         bare = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and not o.data.uv_layers})
         if bare: raise ValueError(f'normal_map: {", ".join(bare[:4])} has no UV map, so the picture cannot be placed and its bends point anywhere. Unwrap it (uv_bake.unwrap)')
+        outside = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and _far_outside(o.data)})
+        if outside: raise ValueError(f'normal_map: the UV map of {", ".join(outside[:4])} runs far outside 0 to 1 (a map in millimetres, as head.uv_mm writes?), so the picture would repeat many times over. Unwrap it (uv_bake.unwrap)')
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)
@@ -283,19 +404,21 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         if bumps: n.nt.links.new(bent, flat_.inputs['Normal'])     # or the sun's own edge would cut off what the map turns toward the light
         bw = n.add('RGBToBW', {'Color': s.outputs[0]}).outputs[0]
         tone = n.m('MINIMUM', tone, n.step(bw, 2.0, 0.8))         # the sun is far brighter than any sky, so only its shadow falls below this
-    dark = shadow or shadow_of(color); lit_col, dark_col = color, dark
+    dark = shadow or (kind_shade(color, kind) if kind else shadow_of(color)); lit_col, dark_col = glow or color, glow_shadow or dark
     if picture:
         img = n.add('TexImage'); img.image = picture if isinstance(picture, bpy.types.Image) else bpy.data.images.load(bpy.path.abspath(str(picture)), check_existing=True)
         if img.image.colorspace_settings.name != 'sRGB': img.image.colorspace_settings.name = 'sRGB'          # setting it again would empty a picture that is not on disk yet
         lit_col = lit_picture = img.outputs[0]; k = [min(1.0, d / max(c, 1e-3)) for c, d in zip(lin(color)[:3], lin(dark)[:3])]
         x = n.add('Mix', data_type='RGBA', blend_type='MULTIPLY'); x.inputs[0].default_value = 1; n.nt.links.new(lit_col, x.inputs[6]); x.inputs[7].default_value = (*k, 1); dark_col = x.outputs[2]
     for layer in layers:
-        attribute, colour = layer[0], layer[1]; under = layer[2] if len(layer) > 2 else shadow_of(colour)
+        attribute, colour = layer[0], _capped(layer[1], ceiling); under = layer[2] if len(layer) > 2 else kind_shade(colour, kind) if kind else shadow_of(as_hex(colour))
         ragged = n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': geo.outputs['Position'], 'Scale': 1.4, 'Detail': 3.0}).outputs[0], 0.5), 0.7)
         here = n.step(n.m('ADD', n.add('Attribute', attribute_name=attribute).outputs['Fac'], ragged), 0.5, 0.005)
         dark_col = n.mix(here, dark_col, under); lit_col = n.mix(here, lit_col, colour)
     col = n.mix(tone, dark_col, lit_col)
-    if deep: col = n.mix(n.step(lit, deep_at, soft), deep if isinstance(deep, str) else shadow_of(dark, 0.82), col)
+    lifted = _hex_of(min(d * (1 + lift), d + .75 * max(0.0, c - d)) for c, d in zip(_rgb(color), _rgb(dark))) if lift else ''      # always under the lit paint
+    if lift: col = n.mix(n.m('MULTIPLY', n.step(n.v('DOT_PRODUCT', bent, view), 0.8, 0.012), n.m('SUBTRACT', 1.0, tone)), col, lifted)
+    if deep: col = n.mix(n.step(lit, deep_at, soft), glow_deep or (deep if isinstance(deep, str) else shadow_of(dark, 0.82)), col)
     if fade: col = n.mix(n.m('MULTIPLY', n.add('MapRange', {'Value': n.add('SeparateXYZ', {'Vector': geo.outputs['Position']}).outputs['Z'], 'From Min': fade[1], 'From Max': fade[2]}, interpolation_type='SMOOTHSTEP').outputs[0], 1.0), col, fade[0]) if len(fade) == 3 else col
     if texture in ('hatch', 'dots'):
         win = n.add('TexCoord').outputs['Window']; r = bpy.context.scene.render
@@ -328,8 +451,9 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         col = n.mix(1.0, lit_picture if picture else img_bumps, col)      # factor 1: what is drawn is col, and the mask is never the file's picture
     em, out = n.add('Emission', {'Color': col}), n.add('OutputMaterial')
     n.nt.links.new(em.outputs[0], out.inputs['Surface'])
-    mat.diffuse_color = lin(color)
+    mat.diffuse_color = lin(glow or color)
     made = {'base': color, 'shadow': dark, 'deep': (deep if isinstance(deep, str) else shadow_of(dark, 0.82)) if deep else '', 'rim': rim_color if rim else '', 'band': band[2] if band else '', 'fade': fade[0] if fade else '', 'rim_from': (rim_from_color or rim_color) if aim is not None else '', 'normal_map': bumps.name if bumps else ''}
+    made.update(kind=kind or '', lift=lifted)
     mat['cel'] = {**{k: v for k, v in made.items() if isinstance(v, str) and v}, 'at': float(at), 'soft': float(soft)}     # a file that leaves Blender holds none of this: leaving.note names them
     return mat
 
@@ -358,6 +482,8 @@ def look(objects, path, glb=None):
 
 # ------------------------------------------------------------------ lines
 def _ink_material(color):
+    if not isinstance(color, str): raise ValueError(f'color= of a line is "#rrggbb", not {color!r}')
+    lin(color)                                              # a word that is no colour is refused before a material is made
     mat = bpy.data.materials.get('ink ' + color) or bpy.data.materials.new('ink ' + color)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)                                              # seen from its back it is invisible; that is the whole trick
@@ -365,6 +491,7 @@ def _ink_material(color):
     n.nt.links.new(face, mix.inputs[0]); n.nt.links.new(em.outputs[0], mix.inputs[1]); n.nt.links.new(clear.outputs[0], mix.inputs[2]); n.nt.links.new(mix.outputs[0], out.inputs['Surface'])
     mat.use_backface_culling = True
     mat.use_backface_culling_shadow = True; mat.surface_render_method = 'DITHERED'
+    mat['cel_ink'] = color                                   # the mark that tells ink from paint, whatever either is named
     return mat
 
 
@@ -425,8 +552,96 @@ def _edit_mode(obj):
     if getattr(obj, 'mode', 'OBJECT') == 'EDIT': raise ValueError(f'{obj.name}: leave edit mode first (bpy.ops.object.mode_set(mode="OBJECT")); a mesh in edit mode cannot be measured or outlined')
 
 
-def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=None):
+def _is_ink(mat):
+    """Made by this file: its mark and its name agree. A file saved before the mark: the kit's name, 'ink #...', and wired as ink is. A name
+    alone tells nothing ('ink blue' may be a paint), and neither does the wiring (a cape with a lining turns by Backfacing too)."""
+    if not mat: return False
+    mark = mat.get('cel_ink')
+    if mark: return mat.name.split('.')[0] == 'ink ' + mark      # a copy under another name is a paint of yours
+    try: return mat.name.startswith('ink #') and leaving.drawn(mat) == 'ink'
+    except RecursionError: return False
+
+
+def _paint_of(mat):
+    """(the lit paint, its kind or None, why it had to be guessed or None) of a material, for a line tinted by it."""
+    cel = mat.get('cel') if mat else None
+    if cel and cel.get('base'): return cel['base'], cel.get('kind') or None, None
+    if not mat: return '#808080', None, 'an empty material slot has no paint'
+    nodes = leaving._graph(mat)
+    if any(n.bl_idname == 'ShaderNodeShaderToRGB' for n in nodes):      # toon made by hand: what lights the ramp is not the paint
+        ramps = [n for n in nodes if n.bl_idname == 'ShaderNodeValToRGB']
+        if len(ramps) == 1 and any(l.to_node.bl_idname in ('ShaderNodeEmission', 'ShaderNodeBackground', 'ShaderNodeOutputMaterial') for l in ramps[0].outputs[0].links):
+            return _hex_of(_rgb(max((e.color for e in ramps[0].color_ramp.elements), key=lambda c: _luma(c[:3])))), None, None
+        return _hex_of(_rgb(mat.diffuse_color)), None, f'{mat.name} is shaded by hand, and its paint could only be guessed from its viewport colour'
+    for n in nodes:
+        sock = n.inputs.get('Base Color') or (n.inputs.get('Color') if n.bl_idname in ('ShaderNodeEmission', 'ShaderNodeBackground', 'ShaderNodeBsdfDiffuse') else None)
+        if sock and not sock.is_linked: return _hex_of(_rgb(sock.default_value)), None, None
+    return _hex_of(_rgb(mat.diffuse_color)), None, f'{mat.name} has no plain Base Color to read'
+
+
+def _paint_slots(obj): return [i for i, s in enumerate(obj.material_slots) if not _is_ink(s.material)]
+
+
+def _check_ink(obj, tint, color, taper=None):
+    """Every refusal of a line, made before anything is taken off the object."""
+    if not tint: _ink_material(color)
+    if taper is not None:
+        try: z0, z1 = taper; float(z1) - float(z0)
+        except (TypeError, ValueError): raise ValueError(f'taper=(z0, z1), two heights in the object\'s own units, not {taper!r}') from None
+    if not obj.data.materials or (tint and not _paint_slots(obj)): raise ValueError(f'{obj.name}: give it its colour before its line')
+    if not tint: return
+    mine = [obj.material_slots[i].material for i in _paint_slots(obj)]
+    unlike = [o.name for o in _sharers(obj) if [o.material_slots[i].material for i in _paint_slots(o)] != mine]
+    if unlike: raise ValueError(f'{obj.name}: {", ".join(unlike[:4])} uses the same mesh with other paints on its material slots, and a tinted line is kept on the mesh, '
+                             'one colour a paint. Make the mesh its own first (obj.data = obj.data.copy()), or take a plain line')
+
+
+def _paints_first(obj, paints):
+    """Leave only the paints among the materials of the data, in their order; faces and slots held by the object follow them."""
+    me = obj.data; n = len(me.materials)
+    if paints == list(range(len(paints))):
+        while len(me.materials) > len(paints): me.materials.pop(index=len(me.materials) - 1)
+        return
+    faces = getattr(me, 'polygons', None) or getattr(me, 'body_format', None) or getattr(me, 'splines', ())      # a text keeps them by letter
+    index = [min(f.material_index, n - 1) for f in faces]
+    held = {o: [(s.link, s.material) for s in o.material_slots] for o in bpy.data.objects if o.data == me}
+    data = list(me.materials); me.materials.clear()
+    for i in paints: me.materials.append(data[i])
+    for o, slots in held.items():
+        for new, old in enumerate(paints):
+            link, mat = slots[old]
+            if link == 'OBJECT': o.material_slots[new].link = 'OBJECT'; o.material_slots[new].material = mat
+    for f, i in zip(faces, index): f.material_index = max(0, sum(p <= i for p in paints) - 1)      # a face on an ink slot goes to the paint before it
+
+
+def _ink_slots(obj, color, tint):
+    """Put the ink material, or with tint one for each paint, into the mesh. -> the slot of the ink for each slot of paint."""
+    mats = obj.data.materials; paints = _paint_slots(obj); inks = len(obj.material_slots) - len(paints)
+    if tint or inks > 1 or paints != list(range(len(paints))): _paints_first(obj, paints)      # a paint added after a line, or lines of other colours
+    if not tint:
+        mat = _ink_material(color)
+        if mat.name not in mats: mats.append(mat)
+        slots = [list(mats).index(mat)] * len(mats)
+    else:
+        n = len(mats); guessed = []
+        for i in range(n):
+            paint, kind, why = _paint_of(obj.material_slots[i].material)
+            if why: guessed.append(note(f'{obj.name}: {why}: its line is a tint of {paint}', 'Make the material with toon.toon, or give it a plain colour, and call ink again'))
+            mats.append(_ink_material(line_of(paint, kind)))
+        if guessed: finding.done(guessed, '', 'toon.ink')
+        slots = [n + i for i in range(n)] * 2
+    lined = [o for o in _sharers(obj) if o.modifiers.get('ink')]      # one mesh, one set of ink: their lines follow the slots
+    for o in lined: o.modifiers['ink'].material_offset = slots[0]
+    for o in [obj, *lined]:
+        if tint: o['ink_tint'] = True
+        elif 'ink_tint' in o: del o['ink_tint']
+    return slots
+
+
+def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=None, tint=False):
     """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
+    tint=True: color is not used; the line round each material is a dark tint of its own paint, warmer on skin (line_of). The tint is taken
+    when the line is made: after changing a paint call ink again (cel_check.check says so). Objects on one mesh share one line.
     group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
     For a line of the same thickness on screen at any distance, take width from px(). obj may be a list of objects: with clamp= the
     scene is then measured once for all of them, which is many times faster than one call for each.
@@ -440,32 +655,29 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=N
     clamp = _clamp(clamp)
     if isinstance(obj, (list, tuple)) or isinstance(obj, bpy.types.bpy_prop_collection):
         several = list(obj)
+        for o in several: _edit_mode(o); _check_ink(o, tint, color, taper)      # every refusal before the first line comes off
         for o in several:                                   # old lines off first, then the scene is measured once for all of them
-            _edit_mode(o)
             if o.modifiers.get('ink'): o.modifiers.remove(o.modifiers['ink'])
             if o.type == 'MESH': _drop_shell(o)
         import cel_check
         d = cel_check._scene_for([o for o in several if o.type == 'MESH']) if clamp else None
-        joined = set(); out = [ink(o, width, color, group, taper, clamp, (d, joined)) for o in several]
+        joined = set(); out = [ink(o, width, color, group, taper, clamp, (d, joined), tint) for o in several]
         if joined: finding.done([_left_joined(joined)], '', 'toon.ink')
         return out
-    _edit_mode(obj)
-    if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
-    mat = _ink_material(color)
-    if mat.name not in obj.data.materials: obj.data.materials.append(mat)
-    slot = list(obj.data.materials).index(mat)
+    _edit_mode(obj); _check_ink(obj, tint, color, taper)
+    old = obj.modifiers.get('ink')                          # off before the slots change: an earlier shell uses them
+    if old: obj.modifiers.remove(old)
+    if obj.type == 'MESH': _drop_shell(obj)
+    slots = _ink_slots(obj, color, tint)
     if taper and obj.type == 'MESH':
         group = group or 'ink width'
         g = obj.vertex_groups.get(group) or obj.vertex_groups.new(name=group)
         for v in obj.data.vertices: g.add([v.index], max(0.05, min(1, 1 - 0.85 * (v.co.z - taper[0]) / ((taper[1] - taper[0]) or 1))), 'REPLACE')
-    old = obj.modifiers.get('ink')
-    if old: obj.modifiers.remove(old)
-    if obj.type == 'MESH': _drop_shell(obj)
     group = _gapped(obj, width, clamp, group, *(_scene or ()))
     m = obj.modifiers.new('ink', 'SOLIDIFY')
     m.thickness, m.offset, m.use_flip_normals, m.use_rim = -width, -1, True, False          # grown outward, inside out
     m.offset, m.thickness = 1, width
-    m.material_offset = slot
+    m.material_offset = slots[0]
     m.use_quality_normals = True
     if group and obj.type == 'MESH': m.vertex_group = group
     return m
@@ -492,7 +704,7 @@ def _gap(obj, stored=False):
     from mathutils.bvhtree import BVHTree
     ev = None if stored else obj.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = obj.data if stored else ev.to_mesh()
     try:
-        slots = {i for i, m in enumerate(me.materials) if m and m.name.startswith('ink ')}
+        slots = {i for i, m in enumerate(me.materials) if _is_ink(m)}
         shell = [p for p in me.polygons if p.material_index in slots]; skin = [p for p in me.polygons if p.material_index not in slots]
         if not shell or not skin: return None
         tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in skin])
@@ -502,7 +714,7 @@ def _gap(obj, stored=False):
         if ev: ev.to_mesh_clear()
 
 
-def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0):
+def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0, tint=False):
     """The outline inside the mesh itself, for a file that leaves Blender. ink() is a modifier, and an exported file holds a modifier only when
     all modifiers are applied, which throws the shape keys away. This adds the shell to the mesh as real faces: a copy of every point, pushed
     out by `width` along its normal and turned inside out, with the ink material, the same vertex groups, and every shape key grown from its
@@ -515,24 +727,25 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0
     modifiers=True: as wide as asked once the object's modifiers have run, for Blender's own picture and for a file written with Apply
         Modifiers. The shell is made wider in the stored mesh to make up for what the modifiers take; cel_check.leaving says what a file
         without them holds. Call it again after changing the modifiers.
+    tint: as in ink().
     clamp: as in ink(), with the same vertex group; the shape keys grow by the shares measured on the shape as it stands.
     Run mesh_check before this, not after: the shell doubles the point count and is inside out on purpose. Returns the number of faces added."""
     clamp = _clamp(clamp)
     if obj.type != 'MESH': raise ValueError(f'{obj.name}: ink_mesh needs a mesh')
     _edit_mode(obj)
-    if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
+    if width: _check_ink(obj, tint, color)
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)
     _drop_shell(obj)
     if not width: return 0
     group = _gapped(obj, width, clamp, group)
-    added = _shell(obj, width, color, group); scale = 1.0
+    added = _shell(obj, width, color, group, tint); scale = 1.0
     if modifiers:
         bpy.context.view_layer.update(); base = _gap(obj, stored=True)
         for _ in range(5):                                  # widen the stored shell until the line the modifiers leave is the one asked for
             got = _gap(obj)
             if not got or not base or abs(got / base - 1) < 0.02: break
-            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group); bpy.context.view_layer.update()
+            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group, tint); bpy.context.view_layer.update()
     obj['ink_mesh'] = float(width); obj['ink_mesh_scale'] = float(scale)
     g = obj.vertex_groups.get(group) if group else None
     w = [next((x.weight for x in v.groups if x.group == g.index), 0.0) for v in obj.data.vertices] if g else [1.0]
@@ -540,10 +753,8 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0
     return added
 
 
-def _shell(obj, width, color, group):
-    me = obj.data; mat = _ink_material(color)
-    if mat.name not in me.materials: me.materials.append(mat)
-    slot = list(me.materials).index(mat)
+def _shell(obj, width, color, group, tint=False):
+    me = obj.data; slots = _ink_slots(obj, color, tint)
     keys = me.shape_keys.key_blocks if me.shape_keys else None
     normals = {kb.name: kb.normals_vertex_get() for kb in keys} if keys else None      # each shape grows along its own normals, so a smile keeps an even line
     rest = [v.normal.copy() for v in me.vertices]           # one normal a point, shared by its faces: the shell cannot tear at a hard edge
@@ -563,7 +774,7 @@ def _shell(obj, width, color, group):
     else:
         for v in src: twin[v].co = v.co + rest[v.index] * w[v.index]
     bmesh.ops.reverse_faces(bm, faces=faces)
-    for f in faces: f.material_index = slot; f[mark] = 1
+    for f in faces: f.material_index = slots[min(f.material_index, len(slots) - 1)]; f[mark] = 1
     bm.to_mesh(me); bm.free(); me.update()
     return len(faces)
 
@@ -619,14 +830,48 @@ def creases(obj, width, angle=40, color='#3a2a35', material_edges=True, lift=0.3
 
 
 # ------------------------------------------------------------------ the shape of the shadows
-def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1)):
+def _far_outside(me):
+    """Whether the UV map that a normal map would use runs over more than 20 pictures."""
+    layer = next((l for l in me.uv_layers if l.active_render), None)
+    return layer is not None and any(abs(c) > 20 for d in layer.data for c in d.uv)
+
+
+def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mask=None, chin=0.0, widths=(), smooth=0):
     """Shade the object as if it were a simple ball or egg, whatever its real bumps. Faces, hair and foliage need this: their own normals break
-    the light into crumbs, and a clean single shadow edge is what reads as drawn."""
-    me = obj.data; c = Vector(centre) if centre is not None else sum((v.co for v in me.vertices), Vector()) / len(me.vertices)
-    out = []
+    the light into crumbs, and a clean single shadow edge is what reads as drawn. The normals are custom normals: they leave in a .glb.
+
+    For a face, as on an egg (after the shading of aVersionOfReality's box and of anime-pilot; object space, the face looking to -Y):
+    box=True takes the egg from the object's bounds, whatever the mesh. mask(point, normal) -> 0 keeps the mesh's own normal, 1 takes the egg's
+    (figure: head.face_mask keeps back, ears and the underside of the chin). chin turns the lowest third downward, so that chin and jaw turn
+    from a high light (0.4 is a start). widths: (height, factor) pairs, heights from 0 at the bottom of the object to 1 at its top: over 1 the
+    shade at that height comes sooner from the sides, under 1 later. smooth: rounds of averaging each normal with its neighbours', over
+    the whole mesh, masked or not: small waves in the shade's edge go (at the crown and sides too), cheek and nose stay (10 to 40 on a head
+    of some 13,000 points)."""
+    if isinstance(smooth, bool) or not isinstance(smooth, int) or smooth < 0: raise ValueError(f'round_normals: smooth={smooth!r} is a number of rounds, 0 or more')
+    if isinstance(chin, bool) or not isinstance(chin, (int, float)): raise ValueError(f'round_normals: chin={chin!r} is a number, such as .4')
+    if mask is not None and not callable(mask): raise ValueError(f'round_normals: mask={mask!r} is a function(point, normal), such as head.face_mask')
+    if not isinstance(widths, (tuple, list)) or not all(isinstance(w, (tuple, list)) and len(w) == 2 and all(isinstance(v, (int, float)) for v in w) for w in widths): raise ValueError(f'round_normals: widths={widths!r} is a list of (height, factor) pairs')
+    me = obj.data; co = [v.co for v in me.vertices]
+    low, high = (Vector(g(p[i] for p in co) for i in range(3)) for g in (min, max))
+    if box:
+        c = (low + high) / 2 if centre is None else Vector(centre); squash = tuple(max((high[i] - low[i]) / 2, 1e-9) * squash[i] for i in range(3))
+    else: c = Vector(centre) if centre is not None else sum(co, Vector()) / len(co)
+    steps = sorted(widths); out = []
     for v in me.vertices:
-        d = v.co - c; d = Vector((d.x / squash[0], d.y / squash[1], d.z / squash[2])).normalized()
-        out.append(v.normal.lerp(d, amount).normalized())
+        d = v.co - c; d = Vector((d.x / squash[0], d.y / squash[1], d.z / squash[2]))
+        h = (v.co.z - low.z) / max(high.z - low.z, 1e-9)
+        if steps:
+            k = next((k for k, (at, _) in enumerate(steps) if h <= at), len(steps)); (a, f), (b, g) = steps[max(k - 1, 0)], steps[min(k, len(steps) - 1)]
+            d.x *= f + (g - f) * max(0.0, min(1.0, (h - a) / (b - a))) if b > a else f
+        d.normalize()
+        if chin and h < 1 / 3: t = 1 - 3 * h; d.z -= chin * t * t * (3 - 2 * t); d.normalize()
+        share = amount if mask is None else amount * max(0.0, min(1.0, mask(v.co, v.normal)))
+        out.append(v.normal.lerp(d, share).normalized())
+    near = [[] for _ in out]
+    for a, b in (e.vertices for e in me.edges) if smooth else ():
+        near[a].append(b); near[b].append(a)
+    for _ in range(smooth):
+        out = [(n + sum((out[j] for j in near[i]), Vector()) / len(near[i])).normalized() if near[i] else n for i, n in enumerate(out)]
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     me.normals_split_custom_set_from_vertices(out)
     return obj
@@ -671,4 +916,5 @@ def cloud(name, at, size, color='#ffffff', shadow='#bcd3ea', seed=0, puffs=22, t
     round_normals(o, (0, 0.1, 0.12 * tall), 0.42)
     z0 = Vector(at).z
     me.materials.append(toon(name, color, shadow, at=0.16, soft=0.03, light=light, fade=(haze, z0 + size * tall * 0.75, z0 - size * 0.05) if haze else None))
+    me.materials[-1]['cel_cloud'] = True                    # meant to be as white as the sky allows: cel_check leaves its white alone
     return o
