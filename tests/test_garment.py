@@ -49,6 +49,10 @@ def proof(which):
     expect(crown and not any(bare.over(p, Vector((p.x, p.y - body.joints['neck'].y, 0)).normalized(), .06 * g._height(body)) for p in crown), f'{which}: the collar is closed round the top of the neck')
     left = {n: round(p['area'] * 1e4, 2) for n, p in last['poses'].items() if p['area'] > 1e-5}        # under a tenth of a cm² is one sample of a sliver
     expect(last['clean'] and not left, f'{which}: skin shows through a T-shirt and trousers: {left} cm²')
+    found = [str(n)[:90] for n in last['notes'] if n.severity != 'note']
+    expect(not found, f'{which}: sound clothes get findings: {found[:3]}')
+    turned = g.clip_test(body, [shirt, legs], poses, quiet=True)
+    expect(turned['clean'] and [n.severity for n in turned['notes']] == [n.severity for n in last['notes']] and not [o for o in bpy.data.objects if o.name.startswith(('t-shirt.', 'trousers.'))], f'{which}: named the other way round: {[str(n)[:70] for n in turned["notes"]][:3]}')
     if which != 'chibi': expect(first['clean'], f'{which}: as grown, before anything is let out, skin shows: {shown(first)} cm²')
     metric(f'{which}: skin shown as grown, worst pose (cm²)', max((p['area'] for p in first['poses'].values()), default=0) * 1e4, better='lower', unit='cm²')
 

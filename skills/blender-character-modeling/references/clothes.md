@@ -33,6 +33,8 @@ top = g.from_body(body, tank, .012 * H, hem=None, name='tank')
 
 `tshirt` and `trousers` refuse a shirt or trousers that come out with more or fewer openings than 4 and 3. A place of your own is not refused: count its openings yourself. Sharp corners in `where` can leave pinholes, more so with a hem: this tank top is cut without one.
 
+With two garments or more `clip_test` also holds them against each other (`mesh_check.layers`, hems left out) and names where one stands through another.
+
 ## What clip_test counts
 
 Skin that was under cloth at rest, has none over it in the pose and has cloth just beneath it. Not counted: skin past a collar or a cuff, within 1 cm of a garment's edge (at 1.7 m), or inside or pressed against other skin. A belt counts as covering while its outer side is out; give it more offset than what it is worn over, and look at the fold under the buttock in a deep sit.

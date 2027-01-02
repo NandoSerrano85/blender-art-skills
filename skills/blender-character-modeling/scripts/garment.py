@@ -577,6 +577,18 @@ def holes(cloth):
     return out
 
 
+def _unlined(cloth):
+    """A copy of a garment without the strips that turn under at its hems: they face down and back, and mesh_check.layers would read whatever
+    lies below a hem as standing out through them."""
+    import bmesh
+    o = cloth.copy(); o.data = cloth.data.copy(); (cloth.users_collection[0] if cloth.users_collection else bpy.context.scene.collection).objects.link(o)
+    band = o.data.attributes.get('garment_band')
+    if band:
+        own = [d.value for d in band.data]; bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if own[v.index] != v.index], context='VERTS'); bm.to_mesh(o.data); bm.free()
+    return o
+
+
 def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
     """Does the skin show through the clothes when the body moves? The rig goes through `poses`: {name: {bone: degrees}} (left out: poses_of(body),
     arms up, deep sit, stride, twist, after the rest pose), or a list of frame numbers of the current clip. Garments innermost first (they are
@@ -590,11 +602,15 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
     poses = _poses(body, poses); bpy.context.view_layer.update()
     H = _size(body); width = .006 * H; graze = .0004 * H / 1.7; over, deep, _ = _reach(H, garments)
     floor = floor if floor is not None else FLOOR * (H / 1.7) ** 2
+    strip = [min(c.get('offset', 0.0), 2 * width) + width for c in garments]           # of each garment, from its edges: what counts as under the edge itself
     names = {g.index: g.name for g in o.vertex_groups if g.name in rig.data.bones}
     bone_of = [max(((g.weight, names[g.group]) for g in v.groups if g.group in names), default=(0, '?'))[1] for v in o.data.vertices]
     out = {}; notes = []
     for c in garments:
         for said in holes(c): notes.append(must(f'the cloth is not whole: {said}', 'Grow it again; a hole is not seen by the pose test', object=c.name))
+    if len({c.get('offset') for c in garments}) < len(garments):
+        notes.append(note(f'two garments stand equally far off the skin: they are taken as worn in the order given ({", ".join(c.name for c in garments)})', 'Give the outer one more offset', object=garments[0].name))
+    bare = [_unlined(c) for c in garments] if hasattr(mesh_check, 'layers') and len(garments) > 1 else []
     with _Posed(rig) as posed:
         posed.set({}); dg = bpy.context.evaluated_depsgraph_get(); dg.update()
         P, F, _ = _evaluated(o, dg, rig)
@@ -607,7 +623,7 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
             out_, in_ = _clear(flesh, p, n, max(r[0] for r in mine)), _clear(flesh, p, -n, max(r[1] for r in mine))
             here = [k for k, (c, r) in enumerate(zip(alone, mine)) if c.over(p, n, min(r[0], out_)) is not None or c.under(p, n, min(r[1], in_)) is not None]
             gap = 2 * max((garments[k].get('offset', 0.0) for k in here), default=0.0)       # the room two layers of these garments need
-            rim = any(cloth.edge.find(p)[2] < min(garments[k].get('offset', 0.0), 2 * width) + width for k in here)    # under the very edge: past it in the next step
+            rim = any(cloth.edge.find(p)[2] < strip[k] for k in here)    # under the very edge: past it in the next step
             under.append(('rim' if rim else True) if here else False); room.append(gap)
             far = [k for k, (c, r) in enumerate(zip(alone, mine)) if k in here or c.outside(p, n, 2 * r[0])]
             if far:
@@ -624,8 +640,11 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
                 if not was or cloth.over(s[0], s[1], _clear(flesh, s[0], s[1], over)) is not None: continue
                 got = cloth.under(s[0], s[1], _clear(flesh, s[0], -s[1], deep))
                 if not got or got[0] < graze: continue
-                if was == 'rim' or cloth.edge.find(got[1])[2] < width: edged += s[2]; continue       # let off, and added up to be said
                 if _buried(flesh, s[0], s[1], gap): pressed += s[2]; continue
+                near_ = cloth.edge.find(got[1])[2]; hem = near_ < strip[got[2]]
+                if was == 'rim' or near_ < width:       # let off; where it is the edge itself that lies well under, it is added up to be said (a sunk hem, not a
+                    if hem and got[0] > 4 * graze: edged += s[2]          # graze, and not an arm past its cuff resting on the side of the shirt)
+                    continue
                 bone = bone_of[s[4][0]]; places[bone] = places.get(bone, 0) + s[2]
                 if got[0] > worst: worst, at = got[0], tuple(round(x, 3) for x in s[0])
                 if found is not None: found.append((name, s, got))
@@ -633,8 +652,12 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
             if area > floor:
                 big = sorted(places.items(), key=lambda x: -x[1])[:3]
                 notes.append(must(f'in {name!r} the skin shows through: {area * 1e4:.1f} cm² (' + ', '.join(f'{n} {a * 1e4:.1f}' for n, a in big) + f'), up to {worst * 1000:.0f} mm, as at {at}', 'Grow the garment with a larger offset, or take the covered skin away (garment.hide_under)', object=garments[0].name))
-            if hasattr(mesh_check, 'layers') and len(garments) > 1:
-                for f in mesh_check.layers(garments, quiet=True)['notes']: notes.append(finding.Finding(f.severity, f'in {name!r}: {f.seen}', f.fix, f.object, 'garment.clip_test'))
+            if bare:
+                for f in mesh_check.layers(bare, quiet=True)['notes']:
+                    seen, who = f.seen, f.object
+                    for twin, c in zip(bare, garments): seen = seen.replace(twin.name, c.name); who = c.name if who == twin.name else who
+                    notes.append(finding.Finding(f.severity, f'in {name!r}: {seen}', f.fix, who, 'garment.clip_test'))
+    for twin in bare: me = twin.data; bpy.data.objects.remove(twin); bpy.data.meshes.remove(me)
     worst = max(out.values(), key=lambda x: x['edge'], default=None)
     if worst and worst['edge'] > 20 * floor:
         notes.append(should(f'{worst["edge"] * 1e4:.0f} cm² of skin stands out of the cloth within {width * 1000:.0f} mm of an edge and is not counted', 'Look at the cuffs, the waist and the collar: a hem may have sunk into the skin', object=garments[0].name))
@@ -675,10 +698,10 @@ def wear_over(outer, inner, clearance=None):
     return moved
 
 
-def _stack(garments):
-    """Garments given innermost first: each is kept over every one before it."""
+def _stack(garments, few=0.0):
+    """Garments given innermost first: each is kept over every one before it, by more on a figure of few heads, whose folds are deeper."""
     for j in range(1, len(garments)):
-        for i in range(j): wear_over(garments[j], garments[i])
+        for i in range(j): wear_over(garments[j], garments[i], clearance=(1.2 + 1.8 * few) * garments[j].get('thickness', .005))
 
 
 def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
@@ -701,8 +724,8 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
         for c, cos in zip(garments, old):
             for v, p in zip(c.data.vertices, cos): v.co = p
             c.data.update()
-    best = None
-    _stack(garments); held()
+    best = None; few = _few_heads(body) if hasattr(body, 'head_size') else 0.0
+    _stack(garments, few); held()
     for turn in range(rounds + 1):                           # every shape on the way is judged, and the best one is kept
         found = []; now = clip_test(body, garments, poses, floor=0.0, quiet=True, found=found)
         score = sum(x['area'] for x in now['poses'].values())
@@ -729,7 +752,7 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
             for i, v in enumerate(c.data.vertices):
                 if band[i] in move: x, way = move[band[i]]; v.co += way * (x / u)
             c.data.update()
-        _stack(garments); held()
+        _stack(garments, few); held()
     put(best[1])
     far = max((v.co - p).length * u for c, old, u in zip(garments, was, unit) for v, p in zip(c.data.vertices, old))
     for c in garments: c['let_out'] = far
