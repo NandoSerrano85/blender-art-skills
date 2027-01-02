@@ -1,5 +1,7 @@
 # A face with form (issue 130, second answer to the gate)
 
+The choice is made: see "The choice" below.
+
 The first sheet (`far_eye.jpg`) was judged flat: from brows to mouth the face was one slab, and at 90 degrees the front was a straight wall. This is the answer. Measured on 2 January 2027 with Blender 5.3.1.
 
 ## What changed
@@ -47,59 +49,35 @@ So the new head's lower far eye is not lost to its nose or hollows: its eyes are
 - The far eye, above. Issue 132 (the face reshaped with the view) is the way to have both.
 - The rings round eyes, nose and mouth are not in the mesh (issue 155).
 
-## A variant: younger (`variant.jpg`)
-
-Made beside the new head, which is not changed. Same camera and light. Judge the two tones at 0 and 30 degrees.
-
-![the new head and the younger variant at 0, 30, 60 and 90 degrees: grey, with eyes, two tones](variant.jpg)
-
-- **Eyes** 42 mm high, 17.5 % of head height, as today's head (11 % before), the width kept. The table then says so: an eye 95 % as high as wide, against 55 % to 68 %. The table is for one style; pass your own numbers.
-- **Lower face** from nose tip to chin about 9 % shorter, the chin rounder and wider.
-- **Dip beside the mouth** filled (`form={'fill': 1}`, new and off by default), the muzzle at 0.7.
-- **Nose tip** sharper from the side; **forehead** leans back.
-- **Shade**: `round_normals(smooth=14)` averages the normals where the egg applies. The lit island under the lower lip is gone.
-
-| Head | far eye at 20, 30, 40 degrees | form between brows and mouth |
-|---|---|---|
-| new | 0.71, 0.53, 0.36 | 1.3 % |
-| variant | 0.69, 0.51, 0.35 | 0.8 % |
-
-Still weak in the variant: the edge of the shade is uneven at the top and side of the head, where the egg's mask has ended (hair covers it there); the nose looks thin and a little crooked in grey under the side light; the chin ends flat from the side. The variant's rows and side line are in this note's scratch script only, not in the kit.
-
 ## Drawn eyes lie closer to the skin (`lashes.jpg`)
 
 Each layer of `eyes()` stood .004 to .014 head heights in front of the skin, which from the side is a shell standing off the face. On heads from cuts the lifts of the eyes and brows are now 0.35 of that, and of the drawn nose 0.12 (at 0.35 it still stood off a pointed tip); the sheets above were rendered with the old lifts. The kit's own heads keep theirs.
 
 ![the eyes at 60, 75 and 90 degrees, before and after](lashes.jpg)
 
-## B: variant outline, forms of A (`combined.jpg`)
+## The choice (`combined.jpg`): A is the standard
 
-Rows A (first new head), the variant, and B. Every row is drawn with today's code, so the eyes of A lie closer to the skin than in the first sheet.
+On 2 January 2027 the owner chose **A**. It is `figure.CUTS['grown']`, and `Head.from_cuts()` without rows builds it. **B** stays as `figure.CUTS['young']`, a named second choice. Both are set by eye: no number in them is measured from a drawing or a person.
 
-![A, the variant and B at 0, 30, 60 and 90 degrees: grey, with eyes, two tones](combined.jpg)
+![A, the standard, and B below it, at 0, 30, 60 and 90 degrees: grey, with eyes, two tones](combined.jpg)
 
-B has the variant's rows (eye height, chin, filled cheek, forehead) and the forms of A at 1, with `hollow` 1.3, `cheek` 1.45, `fill` 1. Its side line gives the nose a point, the lips two small curves and the chin its own. `round_normals(smooth=40)`.
+A has long lines, low wide eyes and the forms at 1. B has taller eyes (42 mm, 17.5 % of head height), a shorter rounder chin, a fuller cheek (`fill` 1, `hollow` 1.3, `cheek` 1.45), a forehead that leans back and its own side line. A third head between them was tried and dropped: its nose looked crooked in grey, from narrow points in its side line, and its form between brows and mouth fell to 0.8 %.
 
 | Head | relief | far eye at 30 | mirrored | faces through the skin |
 |---|---|---|---|---|
-| A | 1.2 % | 0.53 | exactly | 0 |
-| variant | 0.8 % | 0.51 | exactly | 0 |
+| A (standard) | 1.2 % | 0.53 | exactly | 0 |
 | B | 1.1 % | 0.51 | exactly | 0 |
 
-The sharpest fold at the nose is under 60 degrees in A and B (52 in B before the change to the brow).
+B's eyes are 95 % as high as wide, against the table's 55 % to 68 %. That table is for grown characters and there is no source here for a young row; `table={'eye_shape': (.55, 1.0)}` holds your own.
 
-The crooked look of the variant's nose was not the mesh: both sides were the same to 2e-17, now to 0. It was the narrow points of its side line and the side light.
+The brow passes into the hollow over a wide band, softest over the nose. `round_normals(smooth=)` runs over the whole head, which cleans the shade's edge at the crown and sides.
 
-Eyes: 95 % as high as wide, against the table's 55 % to 68 %. That table is for grown characters. There is no source here for a young row, so this height is chosen by eye and the table is not changed; `table={'eye_shape': (.55, 1.0)}` holds your own.
+Still weak: the eye hollows are soft under the brow line, and the shade's edge at the side of the head is not perfectly even.
 
-A and B are in the kit as `figure.CUTS['grown']` and `['young']`, set by eye, neither a default. The brow now passes into the hollow over a wider band, softest over the nose. `smooth=` runs over the whole head, which cleans the shade's edge at the crown and sides; the jag under the lower lip is gone.
+![the standard head with hair and a body, as a user gets it: front, three-quarter, profile](standard.jpg)
 
-Still weak in B: the eye hollows are soft under the brow line; the edge at the side of the head is not perfectly even.
-
-## B with the light from the side (`side_light.jpg`)
+## B with the light from the side (`side_light.jpg`, made before the choice)
 
 ![B with a low sun from the side, front, 3/4 and profile: the mesh's own normals above, egg normals below](side_light.jpg)
 
 Above, the skin's own normals: islands of light and shade round nose, mouth and jaw. Below, egg normals: one edge. The nose and lips then show by their outline and the drawn lines only.
-
-Nothing is a settled default before the owner has looked.

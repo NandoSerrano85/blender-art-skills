@@ -45,7 +45,7 @@ Dress children plainly, and do not cut clothes by widths that suit an adult: `re
 
 ```python
 import figure as f
-h = f.Head(size=.24, at=(0, 0, 1.36), jaw=.35, cheeks=.5, material=skin)
+h = f.Head(size=.24, at=(0, 0, 1.36), jaw=.35, cheeks=.5, material=skin)          # the older, rounder head; the drawn standard is from_cuts, below
 f.eyes(h, m, look=(.1, 0), open=1);  f.nose(h, dark);  f.mouth(h, m, open=.6);  f.ears(h, skin)      # m: white, iris, iris_low, pupil, glint, lash, brow, line, inside, tongue, fold
 f.hair(h, hair_mat, fringe=9, part=-.25, length=.1)
 b = f.body(height=1.6, heads=6, material=skin)                                      # b.mesh, b.joints, b.bones (with collarbones and toes)
@@ -66,7 +66,7 @@ Given drawings of one character to match, or a face that stays close but off, wo
 
 The kit gives a sound stylised start, not a finished design. Change something in every part: the brow angle, the lock that falls across the eye, the collar. For cel shading use the materials from `blender-cel-shading`; for realism sculpt over it, as described in `references/heads.md`.
 
-**A head to match a drawing:** `f.Head.from_cuts(rows, profile=side_line)`, then `eyes`, `mouth`, `nose` with `mm=True`, `fc.face(h, parts, table='anime')`, and for a cel look `t.round_normals(h.mesh, box=True, squash=(1, 1, 1.7), mask=h.face_mask, amount=.6)`. Look at it grey and without eyes first: it must read as a face. Rows and numbers: `references/from-drawings.md`.
+**A drawn or anime head** with no drawing to match starts from `h = f.Head.from_cuts(material=skin)`, the standard head; take `**f.CUTS['young']` for a younger one (tall eyes, short round chin). To match a drawing: `from_cuts(rows, profile=side_line)`, drawn with `mm=True`, checked by `fc.face(h, parts, table='anime')` (`references/from-drawings.md`). For a cel look `t.round_normals(h.mesh, box=True, squash=(1, 1, 1.7), mask=h.face_mask, amount=.6, smooth=40)`. Look at it grey and without eyes first: it must read as a face.
 
 ## What makes a face appealing
 

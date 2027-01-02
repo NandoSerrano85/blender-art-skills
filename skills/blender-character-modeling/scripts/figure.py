@@ -243,9 +243,10 @@ def _set(rows, face, line=None, form=None):
             'profile': None if line is None else [tuple(v * mm for v in q) for q in line], 'form': form}
 
 
-# Two whole heads to start from, Head.from_cuts(**CUTS['young']); neither is a default. Every number is set by eye, on renders: none is
-# measured from a drawing or a person (research_notes/Anime head from cuts). 'grown': long lower face, low wide eyes. 'young': taller eyes,
-# shorter rounder chin, fuller cheek, a forehead that leans back, its own side line.
+# Two whole heads. 'grown' is the standard, the owner's choice of 2 January 2027: Head.from_cuts() without rows builds it. Long lower face, low
+# wide eyes. 'young' is the second: Head.from_cuts(**CUTS['young']); taller eyes, shorter rounder chin, fuller cheek, a forehead that leans
+# back, its own side line. Every number is set by eye, on renders: none is measured from a drawing or a person
+# (research_notes/Anime head from cuts).
 # rows: z, half width, front, back, widest place, exponent. Side line: y, z, width.
 CUTS = {
     'grown': _set(
@@ -315,9 +316,11 @@ class Head:
         self.shape = [(p - self.at) / self.size for p in v]        # the points as built, in head units and in the mesh's order: figure_check.face finds the head by them
 
     @classmethod
-    def from_cuts(cls, rows, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None, form=None):
+    def from_cuts(cls, rows=None, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None, form=None):
         """A head from level cuts measured off drawings, chin to crown. The method (a table of cuts with an exponent each, a traced side line,
         coordinates in millimetres) is Andrew DiZenzo's anime-pilot (MIT, references/anime-pilot-licence.txt); the code is ours.
+
+        Without rows it is the standard drawn head, CUTS['grown']; face, profile, form and ears given beside it stand, the rest is its own.
 
         rows: (z, half_width, front, back, widest, exponent), all in head heights. z from 0 (chin) to 1 (crown), rising; front and back: how
         far the cut reaches before and behind the head's axis; widest: the y of its widest place (negative is toward the face); exponent: the
@@ -328,6 +331,10 @@ class Head:
         The controls that shape the skin do nothing here: rows and form do.
         form: the soft forms on the cuts (FORM): one factor for all, or {'cheek': 1.4, 'jaw': 0}; 0 is the bare rows. With a side line the
         middle of the face is that line, and the forms stand beside it."""
+        if rows is None:                                # the standard head, CUTS['grown']; what is given beside it stands
+            std = CUTS['grown']; rows = std['rows']
+            profile = std['profile'] if profile is None else profile; form = std['form'] if form is None else form
+            if face is None or isinstance(face, dict): face = {**std['face'], **(face or {})}
         T = _rows(rows)
         self = cls.__new__(cls); self.size, self.at, self.age, self._cut = size, Vector(at), getattr(face, 'age', None), T
         odd = sorted(set(ears or ()) - {'z', 'size', 'out'})

@@ -10,7 +10,7 @@ There is **no tool yet** that reads a drawing, renders at its scale or scores th
 
 - `review.views` of blender-art-director uses a perspective lens and frames by the subject. For a comparison set up your own orthographic camera.
 - `tools/compare.py` compares finished models with each other, not a render with a drawing.
-- `figure.Head` is shaped by fixed curves and its few settings. To match a drawing use `figure.Head.from_cuts` (below).
+- `figure.Head()`, the older and rounder head, is shaped by fixed curves and its few settings. To match a drawing use `figure.Head.from_cuts` (below).
 - Do the overlay by hand: put the drawing and the render as two layers in any image program, or tint one and blend them with a short script.
 
 ## Face targets (P)
@@ -63,10 +63,10 @@ Two characters traced from two artists give these numbers, so they are a start a
 
 ## Notes by part
 
-**Head.** Keep the face almost flat from eye to eye and let it turn sharply at the temples, or the far eye becomes a thin slit in a turned view. `figure.Head.from_cuts(rows, profile=)` builds that from numbers:
+**Head.** Keep the face almost flat from eye to eye and let it turn sharply at the temples, or the far eye becomes a thin slit in a turned view. `figure.Head.from_cuts(rows, profile=)` builds that from numbers. Without rows it builds the standard head, `figure.CUTS['grown']` (the owner's choice of 2 January 2027, set by eye); `from_cuts(**figure.CUTS['young'])` is the second, younger one.
 
 - **Rows** are level cuts, chin to crown, closer where the outline turns; 12 are enough. Each is a height, the half width (front drawing), how far the cut reaches before and behind the head's middle line and where it is widest (side drawing), all as shares of the head's height, and an exponent. Nothing on a drawing gives the exponent: 2.35 nearly everywhere, and a narrow band of about 2.8 at the middle of the eyes, back to 2.35 at the brows and the middle of the cheeks. A higher one keeps more of the far eye but shows as a crease. `f.Head().cuts()` gives the kit's own head as rows to start from.
-- **Soft forms** stand on the rows, or the face is a slab: brow, a hollow behind each eye, bridge, cheeks, muzzle, lips, chin, temple and jaw (`figure.FORM`). `form=` is one factor for all or some of them, 1 unless said, 0 the bare rows. `form={'fill': 1}` also fills the dip beside the mouth that reads gaunt from the front; it is off unless named. Two whole heads to start from, set by eye: `Head.from_cuts(**figure.CUTS['young'])` or `['grown']`. They stand by the drawn face, so give its places to `from_cuts(face={'eye_x': ..., 'eye_z': ..., 'nose_z': ..., 'mouth_z': ...})` (head heights), not only to `eyes()`.
+- **Soft forms** stand on the rows, or the face is a slab: brow, a hollow behind each eye, bridge, cheeks, muzzle, lips, chin, temple and jaw (`figure.FORM`). `form=` is one factor for all or some of them, 1 unless said, 0 the bare rows. `form={'fill': 1}` also fills the dip beside the mouth that reads gaunt from the front; it is off unless named. They stand by the drawn face, so give its places to `from_cuts(face={'eye_x': ..., 'eye_z': ..., 'nose_z': ..., 'mouth_z': ...})` (head heights), not only to `eyes()`.
 - **The side line** (`profile=` or `head.profile`) is nose, lips and chin as (y, height, width): the middle of the face goes through it and what it adds fades out within the width.
 - **Draw in millimetres.** `eyes`, `mouth`, `nose`, `decal` and `stroke` take `mm=True`; `head.mm(v)` turns one number. `head.uv_mm()` writes a UV map `face mm` whose numbers are millimetres from the middle line and the chin, to paint on with the drawing as the picture.
 - **Check** with `figure_check.face(head, parts, table='anime')`: the table above, the far eye at 30 degrees, and how much form lies between brows and mouth. It is a fault finder for one style: pass your drawing's own numbers where it differs.

@@ -346,4 +346,16 @@ def _():
         expect(fold < 60, f'{name}: a fold of {fold:.0f} degrees at the nose'); bm.free()
 
 
+
+@case('from_cuts() without rows is the standard head point for point; the young one differs, and what is given beside it stands')
+def _():
+    def co(**kw):
+        reset(); h = f.Head.from_cuts(**kw); return [tuple(v.co) for v in h.mesh.data.vertices], dict(h.face)
+    plain, face = co()
+    expect((plain, face) == co(**f.CUTS['grown']), "from_cuts() is not CUTS['grown']")
+    expect(plain != co(**f.CUTS['young'])[0], 'the young head is the same')
+    near(co(face={'eye_height': .16})[1]['eye_height'], .16, 1e-9, 'eye_height beside the standard'); near(co(face={'eye_height': .16})[1]['eye_z'], face['eye_z'], 1e-9, 'eye_z of the standard')
+    expect(co(form=0)[0] != plain, 'form=0 beside the standard changes nothing')
+
+
 main()
