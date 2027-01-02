@@ -72,11 +72,11 @@ such a joint now carries its front wall to the cell's line and half a column of 
 | What | Number |
 |---|---|
 | Pieces placed | 380 |
-| Meshes (one a piece and form) | 79 |
+| Meshes (one a piece and form) | 83 |
 | Materials, pictures | 1, 1 (512 × 4096) |
-| Triangles as drawn | 80,844 |
+| Triangles as drawn | 81,068 |
 | `.glb` | 2.5 MB |
-| Godot GridMap | 380 of 380 placed again, 77 of 79 items with a collision shape, 5 GridMaps (one piece a cell each), worst distance from Blender's place under 0.1 mm |
+| Godot GridMap | 380 of 380 placed again, 81 of 83 items with a collision shape, 5 GridMaps (one piece a cell each), worst distance from Blender's place under 0.1 mm |
 
 Draw calls, measured by the reviewer of the pull request in Godot 4.6 at eye height, on a software driver, on the first form of the
 street (no party walls, fewer add-ons):
@@ -98,6 +98,7 @@ into one mesh and levels of detail, which the kit does not make. Frame times wer
 - A roof turns an L and no T; deep roofs turn no corner; an end against a taller wall for part of its depth is not built. A house
   two cells deep beside one four deep keeps its gable, and their verges cross.
 - 2 m, 3 m and the 0.3 m base are fixed.
+- A yard one cell wide between two roof corners is refused: its slope would need a cut on both sides.
 - No sag or unevenness in ridges or eaves: a piece is the same wherever it stands. Chimneys and ridges are of one kind, and there is no lean-to.
 - Windows have one size, square or arched. Runs of the same piece repeat the same plaster.
 - No collision shapes and no levels of detail in the `.glb`. The walk check of issue 61 has not been run on a kit house.

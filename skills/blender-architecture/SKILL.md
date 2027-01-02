@@ -63,17 +63,23 @@ made = kit.place(plan); kc.check(made)   # fit, party joints, duties (floor, doo
 ```
 
 - **Plan:** `W` window, `A` arched, `D` door, `S` shop front. A door onto a building is refused; a window facing a building or a roof turns plain, and `made.notes` says which. Where houses touch, their corners make a party wall.
-- **Roofs** are two or four cells deep. Two of two cells sharing a square turn a corner; no T, no corner on a deep roof, and no end against a taller wall for only part of its depth.
+- **Roofs** are two or four cells deep. Two of two cells sharing a square turn a corner; no T, no corner on a deep roof, no yard one cell wide between two corners, and no end against a taller wall for only part of its depth.
 - **Variation:** `deco 3` adds shutters, window boxes, lamps, chimneys, gable windows, and windows or rain pipes on blank backs, by that number and the house's name. A sign hangs only under an upper storey.
 - **A piece of your own** (cut it as the kit's walls are cut, or `check` names the T joins):
   ```python
   kit.piece(obj, name='stall', layer='walls', base=kit.BASE)    # taken out of the scene
-  made = kit.place([('wall', 0, 0, 0, 0), ('stall', 1, 0, 0, 0)], pieces={'stall': obj})
+  made = kit.place([('floor', 0, 0, 0, 0), ('floor', 1, 0, 0, 0), ('wall', 0, 0, 0, 0), ('stall', 1, 0, 0, 0)], pieces={'stall': obj})
+  # a bare row like this has open ends and wall tops, which kc.check names; a town's corners and roofs close them
   ```
-- **Again:** a second `kit.place` shares the meshes; `kit.read(bpy.context.scene)` reads a saved town back. `kit.trim(strips)` before the first piece changes the sheet.
+  Apply its scale, turn and modifiers first, and give it a name no other piece has.
+- **Again:** a second `kit.place` shares the meshes; `kit.read(bpy.context.scene)` reads a saved town back (two towns in a scene: `kit.read(made.root)`).
+- **Colours:** before the first piece. The last colour of a row is its shade, so change both:
+  ```python
+  kit.trim([('plaster', 1.5, '#cfe0c0', 'plaster', '#94a6a2') if s[0] == 'plaster' else s for s in kit.STRIPS])
+  ```
 - **Doors** turn on their own origin by `angle * obj['kit opens']`.
 - **Game:** `export.prop(made.root, 'town.glb', target='godot')` of blender-export: one mesh a piece, one material. Export before `kit.toon` and `kit.lines`: no file holds either. The file has **no collision**: `scripts/kit_godot.gd` places `kit.listing(made)` with GridMap and gives the pieces shapes. On a phone, join blocks beyond about 50 houses.
-- **Toon, in Blender:** `mat = kit.toon(toon)`, `toon.light(direction, cast=True)` (Eevee), `kit.lines(toon, made)`. In an engine the shadows are its sun's.
+- **Toon, in Blender:** `mat = kit.toon(toon)`, then `for p in made.pieces.values(): p.data.materials[0] = mat`; `toon.light(direction, cast=True)` (Eevee), `kit.lines(toon, made)`. In an engine the shadows are its sun's.
 
 ## What you get
 

@@ -229,7 +229,7 @@ def _():
     good = 'house a at 0,0\nlevel 0\n  ###\n  ###\n  south .D.\n'
     for plan, words in (('level 0', 'starts with a house'), (good.replace('south .D.', 'south .D'), 'names 2 walls and 3'), (good.replace('.D.', '.X.'), 'is no wall'),
                         (good.replace('  ###\n  ###', '  ###', 1), 'two cells of width'), (good + 'roof 0..2 0..0 at 1 ridge x', 'two or four cells deep'),
-                        (good + good, 'overlap there'), (good.replace('at 0,0', 'at 0,0 turn 45'), '0, 90, 180 or 270')):
+                        (good + good.replace('house a', 'house b'), 'overlap there'), (good + good, 'named a already'), (good.replace('at 0,0', 'at 0,0 turn 45'), '0, 90, 180 or 270')):
         try: kit.cells(plan)
         except ValueError as e: expect(words in str(e), f'{words!r} not in: {e}')
         else: raise AssertionError(f'built, though it should say {words!r}')

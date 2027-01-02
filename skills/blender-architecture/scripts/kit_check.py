@@ -147,6 +147,16 @@ def _from_root(o):
     return p.matrix_world.inverted_safe() @ o.matrix_world if p and p.get('kit root') else o.matrix_world.copy()
 
 
+def _per_town(check_):
+    """Two towns in one file stand in the same cells: each is held against itself (the pieces under one root)."""
+    def each(objs=None):
+        towns = {}
+        for o in _pieces(objs): towns.setdefault(o.parent.name if o.parent and o.parent.get('kit root') else '', []).append(o)
+        return [f for parts in towns.values() for f in check_(parts)]
+    each.__name__, each.__doc__ = check_.__name__, check_.__doc__
+    return each
+
+
 def grid(objs=None, cell=kit.CELL, storey=kit.STOREY, base=kit.BASE):
     """Every piece on its grid point, turned by whole quarters, upright and at scale one: what GridMap or a script can place again."""
     out = []
@@ -172,6 +182,7 @@ def _cover(o):
     return (round((loc.x - kit.HALF) / kit.CELL), round((loc.y - kit.HALF) / kit.CELL), round((loc.z - kit.BASE) / kit.STOREY))
 
 
+@_per_town
 def open_seams(objs=None):
     """A hole in the town: a seam edge of a wall or a roof that no other piece has too. Left open on purpose, and passed: the foot of a
     ground piece or of a wall that stands on the house below, a wall top with a storey or a roof over it, and a floor's edges, which lie in
@@ -257,6 +268,7 @@ def _gable(o, end, high):
     return area / (5.85 if high else 1.85)
 
 
+@_per_town
 def duties(objs=None):
     """What a house owes itself: a floor under every wall and every roof, a door and a step to every doorway, something to hang each add-on
     on, a taller wall where a roof runs into one, and a wall in every gable. Pieces of your own are not asked."""
@@ -330,6 +342,7 @@ def inside_out(objs=None):
     return out
 
 
+@_per_town
 def party_joints(objs=None):
     """Where two walls side by side face one way, no ray may pass between them from the street: 6 cm of daylight between two houses is a
     slit one sees through, and sun comes through it."""
@@ -340,21 +353,34 @@ def party_joints(objs=None):
         t = _turn_of(o)
         for turn in ((t,) if m.group(1).startswith('wall') else (t, (t + 270) % 360)): fronts[(_cover(o), turn)] = o
     out = []; trees = {}
+    inside = {_cover(o) for o in _pieces(objs) if o.get('kit layer') == 'floors'}
+    walls = {}                                              # what may close a joint: walls, corners and the posts of inner corners
+    for o in _pieces(objs):
+        if o.get('kit layer') in ('walls', 'posts'): walls.setdefault(_cover(o), []).append(o)
     def tree(o):
         if o not in trees:
             M = _from_root(o); trees[o] = BVHTree.FromPolygons([M @ v.co for v in o.data.vertices], [list(f.vertices) for f in o.data.polygons])
         return trees[o]
     for (c, turn), a in fronts.items():
-        ax, ay = _way(1, 0, turn); b = fronts.get(((c[0] + int(round(ax)), c[1] + int(round(ay)), c[2]), turn))
-        if not b: continue
-        along, facing = Vector((*_way(1, 0, turn), 0)), Vector((*_way(0, -1, turn), 0))
-        middle = Vector((c[0] * kit.CELL + kit.HALF, c[1] * kit.CELL + kit.HALF, kit.BASE + c[2] * kit.STOREY)) + along * kit.HALF + facing * (kit.HALF + .5)
-        through = 0
-        for off in (-.055, -.03, -.002, .002, .03, .055):
-            for k in range(30):
-                start = middle + along * off + Vector((0, 0, .05 + k * .1))
-                if not any(tree(o).ray_cast(start, -facing, .5 + kit.IN + .05)[0] for o in (a, b)): through += 1
-        if through: out.append(must(f'{a.name} and {b.name}: {through} of 180 rays from the street pass through the joint: a slit one sees through', 'where two houses touch, use the party wall corners (kit.place does)', object=a.name, check='kit_check.party_joints'))
+        fx, fy = _way(0, -1, turn)
+        if (c[0] + fx, c[1] + fy, c[2]) in inside: continue                          # no street before it
+        for hand in (1, -1):
+            ax, ay = _way(hand, 0, turn); n = (c[0] + int(round(ax)), c[1] + int(round(ay)), c[2]); ahead = (n[0] + fx, n[1] + fy, n[2])
+            b = fronts.get((n, turn))
+            if b:
+                if hand < 0 or ahead in inside: continue                             # each joint once
+                others = [b]
+            elif n in inside and ahead in inside: others = walls.get(n, []) + walls.get(ahead, [])     # the row ends against another house's side
+            else: continue
+            along, facing = Vector((*_way(1, 0, turn), 0)), Vector((*_way(0, -1, turn), 0))
+            middle = Vector((c[0] * kit.CELL + kit.HALF, c[1] * kit.CELL + kit.HALF, kit.BASE + c[2] * kit.STOREY)) + along * (hand * kit.HALF) + facing * (kit.HALF + .5)
+            through = 0; offs = (-.055, -.03, -.002, .002, .03, .055)
+            heights = range(30) if b else range(2, 28)      # against a side, plinth and bands reach the line: a ray there starts inside them
+            for off in offs:
+                for k in heights:
+                    start = middle + along * off + Vector((0, 0, .05 + k * .1))
+                    if not any(tree(o).ray_cast(start, -facing, .5 + kit.IN + .05)[0] for o in [a] + others): through += 1
+            if through: out.append(must(f'{a.name} and {(others or [a])[0].name}: {through} of {len(offs) * len(heights)} rays from the street pass through the joint: a slit one sees through', 'where two houses touch, use the party wall corners (kit.place does)', object=a.name, check='kit_check.party_joints'))
     return out
 
 
@@ -363,6 +389,7 @@ def units():
     return [] if abs(size - 1) < 1e-6 else [must(f'a unit of this scene is {size} m and the kit counts in metres: the town comes out {size:g} times its size', "set the scene's unit scale to 1", check='kit_check.units')]
 
 
+@_per_town
 def joints(objs=None):
     """Every pair of pieces that meet, side by side or one on the other."""
     parts = _pieces(objs); cache = {}; out = []

@@ -6,6 +6,7 @@ import json, math, os, shutil, struct, subprocess, sys
 from harness import case, expect, main, use, out, godot, Skip
 use('blender-architecture', 'blender-textures', 'blender-cel-shading')
 import bpy, bmesh
+import numpy as np
 from mathutils import Vector
 import kit, kit_check as kc, house_check as hc, toon as cel
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples'))
@@ -166,7 +167,7 @@ def _():
 @case('beside an arched window the pen stops where the arch springs and inks the jamb below at full width')
 def _():
     fresh(); made = kit.place([('wall_arch', 0, 0, 0, 0), ('corner_out-aa', 3, 0, 0, 0)]); kit.lines(cel, made)
-    spring = kit.HEAD - kit.OPEN / 2; face = -kit.HALF + kit.PROUD
+    spring = 1.5; face = -kit.HALF + kit.PROUD
     for o in [c for c in bpy.context.scene.objects if c.type == 'CURVE']:
         turns = 2 if o.name.startswith('corner') else 1; over, under = [], []
         for sp in o.data.splines:
@@ -344,8 +345,12 @@ def _():
     else: raise AssertionError('the sheet was painted over under a town')
     path = out('kit_saved.blend'); bpy.ops.wm.save_as_mainfile(filepath=path); bpy.ops.wm.open_mainfile(filepath=path)
     mat = kit.toon(cel); expect(bpy.data.images['kit trim shade'].size[1] == kit.SHEET[1] and 'strips' in mat, 'the shade picture is lost in a save')
-    made = kit.read(bpy.context.scene); expect(len(made) == len(first) + len(second) and len(made.list) == len(made), (len(made), len(first)))
-    expect(sorted(map(tuple, made.list)) == sorted(map(tuple, first.list + second.list)), 'what stands is not what was placed')
+    try: kit.read(bpy.context.scene)
+    except ValueError as e: expect('2 towns' in str(e), e)
+    else: raise AssertionError('two towns were read as one')
+    made = kit.read(bpy.data.objects['town']); other = kit.read(bpy.data.objects['town.001'])
+    expect(len(made) == len(first) and len(other) == len(second) and len(made.list) == len(made), (len(made), len(first)))
+    expect(sorted(map(tuple, made.list)) == sorted(map(tuple, first.list)) and sorted(map(tuple, other.list)) == sorted(map(tuple, second.list)), 'what stands is not what was placed')
     for o in made.values():
         for slot in o.material_slots: slot.material = mat
     found = kc.texture(made); expect(not found, text(found[:3]))
@@ -380,6 +385,181 @@ def _():
     sys.path.append(os.path.join(HERE, '..', 'skills', 'blender-export', 'scripts')); import export
     fresh(); made = kit.place('house a at 0,0\nlevel 0\n  ###\n  ###\n  south .D.\n  roof 0..2 0..1 at 1 ridge x\n')
     got = export.prop(made.root, out('kit_floor.glb'), target='godot'); expect(not got['notes'], ' | '.join(str(n) for n in got['notes']))
+
+
+def strips_of(o, pick):
+    """The strips under the faces of a piece that pick(face) takes."""
+    table = kit.sheet()['strips'].to_dict(); layer = o.data.uv_layers['UVMap']; found = set()
+    for f in o.data.polygons:
+        if not pick(f): continue
+        v = sum(layer.data[i].uv.y for i in f.loop_indices) / f.loop_total
+        found.add(next(n for n, (v0, m) in table.items() if v0 - 1e-3 <= v <= v0 + m * kit.PIXELS / kit.SHEET[1] + 1e-3))
+    return found
+
+
+def of(made, start): return [o for o in made.values() if o.name.startswith(start)]
+
+
+def house(name, at, cells=2, deep=2, storeys=1, extra='', south=None, ridge='x', more=''):
+    rows = ''.join('  ' + '#' * cells + '\n' for _ in range(deep))
+    levels = ''.join(f'level {k}\n{rows}' + (f'  south {south}\n' if south else '') for k in range(storeys))
+    return f'house {name} at {at} {extra}\n{levels}{more}  roof 0..{cells - 1} 0..{deep - 1} at {storeys} ridge {ridge}\n'
+
+
+@case('a gable, an arched window and a party wall wear the plaster of their house, whatever its tiles')
+def _():
+    wall = lambda o: strips_of(o, lambda f: f.material_index == 0 and abs(f.normal.y) > .9 and abs(f.center.y + kit.HALF - kit.PROUD) < 1e-3)
+    gable = lambda o: strips_of(o, lambda f: abs(f.normal.x) > .9 and abs(abs(f.center.x) - (kit.HALF - kit.PROUD)) < 1e-3)
+    for words, want in (('walls b', 'plaster_b'), ('tiles b', 'plaster')):
+        fresh(); made = kit.place(house('a', '0,0', extra=words, south='AW') + house('b', '2,0', extra=words, south='WW'))
+        ends = [o for o in made.values() if '_end' in o.name]; expect(ends, 'no gable')
+        for o in ends: expect(gable(o) == {want}, f'{words}: {o.name} has a gable of {gable(o)}')
+        for o in made.values():
+            if o.name.startswith(('wall', 'corner_out')):
+                got = {n for n in wall(o) if n.startswith('plaster')}; expect(got <= {want, want + '_2'} and got, f'{words}: {o.name} wears {got}')
+
+
+@case('a piece of your own is refused while its scale, turn or modifiers are loose, is not black on the sheet, and keeps its name to itself')
+def _():
+    def box(name):
+        bpy.ops.mesh.primitive_cube_add(size=1); o = bpy.context.object; o.name = name; return o
+    fresh()
+    for change in (lambda o: setattr(o, 'scale', (1.6, .8, 1)), lambda o: setattr(o, 'rotation_euler', (0, 0, .3)), lambda o: o.modifiers.new('b', 'BEVEL')):
+        o = box('crate'); change(o)
+        try: kit.piece(o, name='crate', base=.5)
+        except ValueError as e: expect('Ctrl+A' in str(e), e)
+        else: raise AssertionError('a loose scale, turn or modifier was dropped without a word')
+        bpy.data.objects.remove(o)
+    o = box('stall'); kit.on_trim(o, strip='plaster'); dirt = o.data.color_attributes.get('dirt')
+    expect(dirt and all(abs(d.color[0] - 1) < 1e-3 for d in dirt.data), 'no white dirt layer: the material multiplies by it and the piece is black')
+    kit.piece(o, name='stall', base=.5); second = box('second')
+    try: kit.piece(second, name='stall', base=.5)
+    except ValueError as e: expect('already' in str(e), e)
+    else: raise AssertionError('two meshes under one name: the older one is placed')
+
+
+@case('the eave of a roof that runs into a taller house is closed at that end')
+def _():
+    for low, high, way in (('0,0', '2,0', 1), ('2,0', '0,0', -1)):
+        fresh(); made = kit.place(house('a', low) + house('b', high, storeys=2))
+        ends = [o for o in made.values() if 'kit abut' in o]; expect(ends, 'no roof runs into the taller house')
+        for o in ends:
+            caps = [f for f in o.data.polygons if f.normal.x * o['kit abut'] > .99 and abs(f.center.x - o['kit abut'] * (kit.HALF + .1)) < 1e-3 and f.center.y < 0]
+            expect(len(caps) >= 2 or '_high' in o.name, f'{o.name}: the eave and gutter are open toward the taller house ({len(caps)} caps)')
+
+
+@case('a row that ends against the side of another house leaves no slit, and three houses round an inner corner are none')
+def _():
+    plan = house('a', '0,0', cells=3) + house('b', '3,-2', deep=5, ridge='y').replace('0..4 at', '0..3 at')
+    plan = plan.replace('  roof 0..1 0..3 at 1 ridge y\n', '')
+    fresh(); made = kit.place(plan); found = kc.party_joints(made); expect(not found, text(found[:3]))
+    closed = [o for o in made.values() if '_t' in o['kit piece']]; expect(closed, 'no corner runs on to the side of the other house')
+    o = closed[0]; plain = kit.make(o['kit piece'].replace('_tw', '').replace('_ts', '')); o.data = plain.data; bpy.context.view_layer.update()
+    expect(kc.party_joints(made), 'a plain corner against the side of a house: the slit is not seen')
+    fresh(); made = kit.place(house('a', '0,0') + house('b', '2,0') + house('c', '2,-2')); found = kc.party_joints(made); expect(not found, text(found[:3]))
+
+
+@case('a yard one cell wide between two roof corners is refused in words')
+def _():
+    ring = 'house a at 0,0\nlevel 0\n  #####\n  #...#\n  #...#\n  #...#\n  #####\n'
+    ring = 'house a at 0,0\nlevel 0\n' + '  #####\n' * 2 + '  ##.##\n' + '  #####\n' * 2
+    ring += '  roof 0..4 0..1 at 1 ridge x\n  roof 0..4 3..4 at 1 ridge x\n  roof 0..1 0..4 at 1 ridge y\n  roof 3..4 0..4 at 1 ridge y\n'
+    try: kit.cells(ring)
+    except ValueError as e: expect('one cell wide' in str(e), e)
+    else: raise AssertionError('a roof with one cut over the other was built')
+
+
+@case('no window by seed looks into a deep roof, and no rain pipe starts in the air')
+def _():
+    deep = house('a', '0,0', deep=4, extra='deco 1') + house('b', '2,0', deep=4, storeys=3, extra='deco 1')
+    upper = 'house c at 8,0 deco 1\nlevel 0\n  ###\n  ###\n  north .W.\nlevel 1\n  ###\n  ###\n'
+    for seed in range(20):
+        listed = kit.cells((deep + upper).replace('deco 1', f'deco {seed}'))
+        high = {(x, y, lv + 1) for n, x, y, lv, _ in listed if n.startswith('roof_high')}
+        for n, x, y, lv, turn in listed:
+            dx, dy = kit._dir(turn)
+            if n.startswith(('wall_window', 'wall_arch')): expect((x + dx, y + dy, lv) not in high, f'seed {seed}: {n} at {(x, y, lv)} looks into a roof')
+        pipes = {(x, y, lv, t) for n, x, y, lv, t in listed if n.startswith('pipe')}
+        for x, y, lv, t in pipes: expect(not lv or (x, y, lv - 1, t) in pipes, f'seed {seed}: a pipe at {(x, y, lv)} starts in the air')
+
+
+@case('a changed wall colour reaches both sets of blotches, and the sheet is not repainted under the toon material')
+def _():
+    fresh(); strips = [(s[0], s[1], '#3a8a3a' if s[0] == 'plaster' else s[2], *s[3:]) for s in kit.STRIPS]; m = kit.trim(strips)
+    img = bpy.data.images['kit trim']; px = np.array(img.pixels[:], np.float32).reshape(kit.SHEET[1], kit.SHEET[0], 4)
+    for name in ('plaster', 'plaster_2'):
+        v0, high = m['strips'][name]; mean = px[round(v0 * kit.SHEET[1]) + 20][:, :3].mean(0)
+        expect(mean[1] > mean[0] * 1.5, f'{name} is not in the new colour: {mean}')
+    made = kit.place(house('a', '0,0')); mat = kit.toon(cel)
+    for src in made.pieces.values(): src.data.materials[0] = mat
+    try: kit.trim()
+    except ValueError as e: expect('orphans_purge' in str(e), e)
+    else: raise AssertionError('the sheet was repainted under the toon material')
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    bpy.ops.outliner.orphans_purge(do_recursive=True); kit.trim()
+
+
+@case('every slip in a plan is said with its line')
+def _():
+    good = 'house a at 0,0\nlevel 0\n  ###\n  ###\n  roof 0..2 0..1 at 1 ridge x\n'
+    for a, b, line in (('at 0,0', 'at x,y', 1), ('at 0,0', 'at 0', 1), ('at 0,0', 'at 0,0 turn ninety', 1), ('level 0', 'level one', 2), ('at 1 ridge', 'at one ridge', 5), ('0..2 0..1', 'a..b 0..1', 5)):
+        try: kit.read(good.replace(a, b, 1))
+        except ValueError as e: expect(f'line {line} of the plan' in str(e), f'{b!r}: {e}')
+        else: raise AssertionError(f'{b!r} was taken')
+
+
+@case('two towns in one file are each held against themselves')
+def _():
+    plan = house('a', '0,0'); fresh(); kit.place(plan); second = kit.place(plan)
+    second.root.location.x = 20
+    for o in [o for o in second.values() if o.name.startswith('floor')][:2]: bpy.data.objects.remove(o)
+    found = kc.duties(); expect(any('no floor' in str(f) for f in found), f'the other town\'s floors answer for this one: {text(found)}')
+
+
+@case('the pen draws once, and does not thin a band at a seam')
+def _():
+    fresh(); made = kit.place([('wall', 0, 0, 0, 0), ('wall', 1, 0, 0, 0)]); kit.lines(cel, made); n = len(bpy.context.scene.objects); kit.lines(cel, made)
+    expect(len(bpy.context.scene.objects) == n, f'{len(bpy.context.scene.objects) - n} lines drawn twice')
+    thin = [tuple(round(v, 2) for v in p.co.xyz) for c in bpy.context.scene.objects if c.type == 'CURVE' for sp in c.data.splines for p in sp.points if abs(p.co.x) > kit.HALF - .02 and p.radius < .99]
+    expect(not thin, f'the ink thins at a seam: {thin[:4]}')
+
+
+@case('the arch is there, a second place keeps the door on its hinge, backs are not drawn and shade is calm')
+def _():
+    fresh(); made = kit.place([('wall_arch', 0, 0, 0, 0), ('door', 2, 0, 0, 90)]); again = kit.place([('door', 2, 0, 0, 90)])
+    arch = of(made, 'wall_arch')[0].data
+    crown = [v for v in arch.vertices if abs(v.co.x) < 1e-3 and abs(v.co.z - kit.HEAD) < 1e-3 and v.co.y < -kit.HALF + kit.PROUD + .01]
+    expect(crown, 'the arched window has no arch')
+    a, b = of(made, 'door')[0], list(again.values())[0]; expect((a.location - b.location).length < 1e-4, f'the second door is {(a.location - b.location).length:.2f} m from its hinge')
+    expect(kit.sheet().use_backface_culling, 'the insides of closed pieces are drawn')
+    v0, high = kit.sheet()['strips']['plaster']; rows = slice(round(v0 * kit.SHEET[1]) + 2, round(v0 * kit.SHEET[1]) + round(high * kit.PIXELS) - 2)
+    spread = []
+    for name in ('kit trim', 'kit trim shade'):
+        px = np.array(bpy.data.images[name].pixels[:], np.float32).reshape(kit.SHEET[1], kit.SHEET[0], 4)[rows, :, 0]; spread.append(px.std() / px.mean())
+    expect(spread[1] < .7 * spread[0], f'the blotches stand out in shade as in light: {spread}')
+
+
+@case('a sign, a chimney and a gable window each ask for what they hang on')
+def _():
+    plan = house('a', '0,0', cells=3, storeys=2, south='.S.').replace('  south .S.\n', '', 2).replace('level 0\n  ###\n  ###\n', 'level 0\n  ###\n  ###\n  south .S.\n')
+    def lose(start, words):
+        fresh(); made = kit.place([*kit.cells(plan), ('chimney', 1, 0, 2, 0), ('vent', 2, 0, 2, 0)])
+        expect(not kc.duties(made), text(kc.duties(made)))
+        for o in of(made, start): bpy.data.objects.remove(o)
+        found = kc.duties(bpy.context.scene.objects); expect(any(words in str(f) for f in found), f'without {start}: {text(found)}')
+    lose('shopfront', 'no shop front'); lose('roof.1.0', 'stands on no roof'); lose('roof_end.2.0', 'in no gable')
+
+
+@case("the export's picture comparison settles which end of a long thing is which")
+def _():
+    use('blender-export'); import compare
+    right, up = Vector((1, 0, 0)), Vector((0, 0, 1)); rng = np.random.default_rng(1)
+    for k in range(200):
+        a = rng.random() * math.tau; along = np.linspace(-1, 1, 40); across = (rng.random(40) - .5) * .05
+        u, v = along * math.cos(a) - across * math.sin(a), along * math.sin(a) + across * math.cos(a)
+        got = compare._long_way(u, v, right, up)
+        expect(got and (got.x > -1e-3 and (abs(got.x) > 1e-3 or got.z > 0)), f'a strip at {math.degrees(a):.0f} degrees: {got}')
+    expect(compare._long_way(np.array([0., 1, 0, 1]), np.array([0., 0, 1, 1]), right, up) is None, 'a square has no long way')
 
 
 @case('the street of ten houses goes into a .glb as one mesh a piece and one material, and comes back where it was', slow=True)

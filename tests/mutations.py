@@ -8149,7 +8149,7 @@ FIXES = [
      "meshnames[r['mesh']]))", "meshes[r['mesh']].name))",
      'test_export_sees', 'in USD a stray point'),
     ('export: a strip that lies slanted is rolled upright', ['skills/blender-export/scripts/compare.py'],
-     'if spread[1] > 4 * spread[0]:', 'if False:',
+     'if spread[1] <= 4 * spread[0]: return None', 'return None',
      'test_export_sees', 'small even difference'),
     ('export: a weight of nothing switches its inputs off', ['skills/blender-export/scripts/export.py'],
      'if w is not None and not w.links and w.default_value == 0: off.append(starts)', 'if False: off.append(starts)',
