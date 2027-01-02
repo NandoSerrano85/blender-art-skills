@@ -63,10 +63,15 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The whole meadow in shade under a strong sun | The sun was turned below the horizon | `land.sun(direction)` with a direction above the ground | `nature_check.meadow` |
 | A rock in the air on one side of a field | It stands over the edge of its ground | Move it inward; `on=` stands it on what is under it | `nature_check.meadow` |
 | A rock floats on one side | It was placed at a guessed height | `land.rock(..., on=ground)` | `nature_check.meadow` |
+| A stone half swallowed by a hillside | It stands upright on a slope, so it had to be sunk to its lowest corner | `on=` leans it (`tilt=1`); not a hand-set rotation | eye |
+| A boulder reads as a net of pale lines | One width of worn edge round every facet, in shade too | `painted('rock')` breaks and fades them; `weather={'line_break': .7}` for fewer | eye |
+| Rocks turn to mud, or wear targets, at a distance | `weather` values tuned close up | Lower `patches`, `tear`, and look from where the camera stands | eye |
 | Foliage flat or lit from nowhere | Its paint reads a sun that was deleted, or one of another scene | `land.painted('leaf')` again, in this scene | `nature_check.meadow` |
 | A crown lit from another side than the ground | A toon material reads `toon.light`, not `land.sun` | `toon.light` with the same direction, without `cast=True` | eye |
 | Grass on the path | `flora.cover` was not given the path | `avoid=land.keep_off(ground)`, asked for after the ground is scaled or turned | eye |
 | The meadow glows white in a .glb, or the path is gone | A file cannot hold the paint; `tree.plain` gives one flat colour | Keep it in Blender, or bake (blender-textures) | eye |
+| A blue hole in a lit face of a rock | Noise disturbed the normal of a face the light only grazes | Tear only what the light does not light evenly | eye |
+| The same seed gives another rock after the sun moved | The shape read the scene's light | Shape from the seed alone; a direction is an argument (`lean_to=`) | eye |
 | `land.rock` or `land.boulder` says it did not close | A few seeds and sizes leave a tear that no rebuild mends | Take another `seed` | `land.rock`, `land.boulder` |
 | A hole, slivers or loose pieces in a drawn rock | It was edited or cut after it was made | Make it again, or merge by distance and fill the holes | `nature_check.meadow` |
 

@@ -462,7 +462,7 @@ def _():
     for camera in (False, True):
         low, places, notes = boxed(1.0, camera); expect(low < .004 * .5 and places, f'in a room of 1 m, camera {camera}: the line keeps {low * 1000:.2g} mm, {len(places)} places')
     low, places, notes = boxed(.12)
-    expect(abs(low - .004) < 2e-4 and not places and any('left out' in n and 'closed room' in n for n in notes), f'shut in a small box: {low}, {places[:2]}, {notes}')
+    expect(abs(low - .004) < 2e-4 and not places and any('left out' in n and 'or in a closed room' in n for n in notes), f'shut in a small box: {low}, {places[:2]}, {notes}')
 
 
 @case('the clamp thins inside a room of walls, closed or not, and leaves what a coat covers')
