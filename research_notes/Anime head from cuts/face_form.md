@@ -66,4 +66,10 @@ Made beside the new head, which is not changed. Same camera and light. Judge the
 
 Still weak in the variant: the edge of the shade is uneven at the top and side of the head, where the egg's mask has ended (hair covers it there); the nose looks thin and a little crooked in grey under the side light; the chin ends flat from the side. The variant's rows and side line are in this note's scratch script only, not in the kit.
 
+## Drawn eyes lie closer to the skin (`lashes.jpg`)
+
+Each layer of `eyes()` stood .004 to .014 head heights in front of the skin, which from the side is a shell standing off the face. On heads from cuts the lifts are now 0.35 of that; the sheets above were rendered with the old lifts. The kit's own heads keep theirs.
+
+![the eyes at 60, 75 and 90 degrees, before and after](lashes.jpg)
+
 Nothing is a settled default before the owner has looked.

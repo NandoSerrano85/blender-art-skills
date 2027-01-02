@@ -508,6 +508,7 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
     F = head.face; x = F['eye_x'] if x is None else x; z = F['eye_z'] if z is None else z; width = F['eye_width'] if width is None else width
     height = F['eye_height'] if height is None else height; tilt = F['eye_tilt'] if tilt is None else tilt
     brow = F['brow_height'] if brow is None else brow; open = 1.0 - .4 * F['lid'] if open is None else open
+    lie = .35 if hasattr(head, '_cut') else 1.0      # from cuts: lie close to the skin, or from the side the eye stands proud of the face
     made = []; oval = lambda cx, cz, a, b, n=40: [(cx + a * math.cos(6.283185 * i / n), cz + b * math.sin(6.283185 * i / n)) for i in range(n)]
     for s, side in ((1, 'L'), (-1, 'R')):
         ct, st = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
@@ -516,13 +517,13 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
             a, b = u * width / 2, v * height / 2; a, b = a * ct - b * st, a * st + b * ct
             return s * (x + a), z + b
         if open <= .08:
-            made.append(head.stroke('lash.' + side, [put(u, .10 - .42 * (1 - u * u)) for u in (-.95, -.5, 0, .5, .95, 1.12)], [.2 * lash, .8 * lash, lash, lash, .7 * lash, .1 * lash], m['lash'], .012)); top = .2
+            made.append(head.stroke('lash.' + side, [put(u, .10 - .42 * (1 - u * u)) for u in (-.95, -.5, 0, .5, .95, 1.12)], [.2 * lash, .8 * lash, lash, lash, .7 * lash, .1 * lash], m['lash'], .012 * lie)); top = .2
         else:
             hi, lo = .92 * open + .02, .88
             up = lambda u: hi * (1 - abs(u) ** 2.5) ** .62 - .10 * (u < 0) * abs(u); dn = lambda u: -lo * (1 - abs(u) ** 2.2) ** .75
             ring = [put(u, dn(u)) for u in [-.93 + 1.86 * i / 22 for i in range(23)]] + [put(u, up(u)) for u in [.93 - 1.86 * i / 22 for i in range(23)]]
             if s < 0: ring = ring[::-1]
-            made.append(head.decal('eye white.' + side, ring, m['white'], .004))
+            made.append(head.decal('eye white.' + side, ring, m['white'], .004 * lie))
             ix, iz = s * x + look[0] * .026 - s * .008, z + look[1] * .02 + .002; a, b = width * .355, height * .455
             cap = [(ix + a * math.cos(t), iz + b * (math.sin(t) if math.sin(t) > .30 else .30 + .16 * (1 - abs(math.cos(t))))) for t in [6.283185 * i / 48 for i in range(48)]]
             for nm, sh, mat, lift in (('iris', oval(ix, iz, a, b), 'iris', .0060), ('iris light', oval(ix, iz - b * .34, a * .80, b * .60), 'iris_low', .0074), ('pupil', oval(ix, iz + b * .06, a * .42, b * .46), 'pupil', .0088),
@@ -534,19 +535,19 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
                         from_, to_ = iz + b * (.30 + .16 * (1 - abs(u))), iz + b * math.sqrt(1 - u * u)     # not lo and hi: the lids above are drawn by those
                         if cut: from_, to_ = max(from_, cut[0]), min(to_, cut[1])
                         if cut and to_ > from_: columns.append((x_, from_, to_))
-                    if len(columns) > 1: made.append(head._band(f'{nm}.{side}', columns, m[mat], lift, 4))
+                    if len(columns) > 1: made.append(head._band(f'{nm}.{side}', columns, m[mat], lift * lie, 4))
                     continue
                 c = _clip(sh, ring)
-                if len(c) > 2: made.append(head.decal(f'{nm}.{side}', c, m[mat], lift))
+                if len(c) > 2: made.append(head.decal(f'{nm}.{side}', c, m[mat], lift * lie))
             for nm, gx, gz, r in (('glint', -.36, .42, .30), ('glint low', .42, -.46, .15)):
                 spot = oval(ix + gx * a, iz + gz * b, a * r, b * r * 1.05, 24)
                 if head.face_given: spot = _clip(spot, ring)        # a heavy lid cuts the glint too; a head of no age keeps it whole, as it was
-                if len(spot) > 2: made.append(head.decal(f'{nm}.{side}', spot, m['glint'], .0125, 3))
-            made.append(head.stroke('lash.' + side, [put(u, v) for u, v in ((-1.0, up(-.93) - .16), (-.8, up(-.8) + .02), (-.35, up(-.35) + .05), (.2, up(.2) + .05), (.7, up(.7) + .04), (.97, up(.9) - .04), (1.24, up(.93) - .10))], [.15 * lash, .75 * lash, lash, 1.1 * lash, 1.25 * lash, 1.1 * lash, .05 * lash], m['lash'], .0140))
-            made.append(head.stroke('lower lash.' + side, [put(u, dn(u) - .03) for u in (.05, .35, .65, .90)], [.02 * lash, .30 * lash, .40 * lash, .15 * lash], m['lash'], .0110)); top = hi
-            made.append(head.stroke('fold.' + side, [put(u, up(u * .92) + .27) for u in (-.55, -.1, .4, .85)], [.03 * lash, .22 * lash, .25 * lash, .04 * lash], m.get('fold', m['lash']), .0110))
+                if len(spot) > 2: made.append(head.decal(f'{nm}.{side}', spot, m['glint'], .0125 * lie, 3))
+            made.append(head.stroke('lash.' + side, [put(u, v) for u, v in ((-1.0, up(-.93) - .16), (-.8, up(-.8) + .02), (-.35, up(-.35) + .05), (.2, up(.2) + .05), (.7, up(.7) + .04), (.97, up(.9) - .04), (1.24, up(.93) - .10))], [.15 * lash, .75 * lash, lash, 1.1 * lash, 1.25 * lash, 1.1 * lash, .05 * lash], m['lash'], .0140 * lie))
+            made.append(head.stroke('lower lash.' + side, [put(u, dn(u) - .03) for u in (.05, .35, .65, .90)], [.02 * lash, .30 * lash, .40 * lash, .15 * lash], m['lash'], .0110 * lie)); top = hi
+            made.append(head.stroke('fold.' + side, [put(u, up(u * .92) + .27) for u in (-.55, -.1, .4, .85)], [.03 * lash, .22 * lash, .25 * lash, .04 * lash], m.get('fold', m['lash']), .0110 * lie))
         bz = z + height * .5 * max(top, .5) + brow * .42; bt = math.tan(math.radians(brow_tilt))
-        made.append(head.stroke('brow.' + side, [(s * (x + (u - .02) * width * .62), bz - (u * u) * .020 - u * .5 * bt * width) for u in (-1, -.4, .3, 1)], [w * F['brow_weight'] for w in (.013, .017, .014, .002)], m['brow'], .012))
+        made.append(head.stroke('brow.' + side, [(s * (x + (u - .02) * width * .62), bz - (u * u) * .020 - u * .5 * bt * width) for u in (-1, -.4, .3, 1)], [w * F['brow_weight'] for w in (.013, .017, .014, .002)], m['brow'], .012 * lie))
     return made
 
 

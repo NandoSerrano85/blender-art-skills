@@ -608,7 +608,8 @@ ANIME = {
     'eye_gap':     (1.0, 1.4, 'between the eyes lie {} eye widths'),
     'ear_top':     (.45, .55, 'the ears end {} up the head: level with the brows is usual'),
     'ear_bottom':  (.21, .31, 'the ears begin {} up the head: level with the tip of the nose is usual'),
-    'far_eye':     (.50, 1.01, 'with the head turned 30 degrees the far eye keeps {} of its width: a face this round across the eyes loses it'),
+    'far_eye':     (.50, 1.01, 'with the head turned 30 degrees the far eye keeps {} of its width (a provisional limit). A face flatter across the eyes keeps more and shows less of the near '
+                                 'eye from the side (far eye = .866 - .5 x side eye); only a face that changes with the view (issue 132) has both'),
     'relief':      (.005, 1.0, 'between brows and mouth the front leaves a smooth curve by only {} of the head\'s height: a flat slab with no hollows, cheeks or muzzle'),
 }
 
