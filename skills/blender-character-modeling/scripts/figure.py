@@ -594,7 +594,7 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     # the cap: fills between the locks, from the hairline to the top, just under them
     N, M = 64, 26; v = []; hl = lambda a: .80 if abs(a) < .62 else .80 - .32 * min(1, (abs(a) - .62) / .75)      # the cap stops at the hairline
     for j in range(N):
-        a = 6.283185 * j / N; a = a - 6.283185 if a > math.pi else a; lo = hl(a) - (.30 * min(1, max(0, abs(a) - 1.75)))
+        a = 6.283185 * j / N; a = a - 6.283185 if a > math.pi else a; lo = hl(a) - (.14 * min(1, max(0, abs(a) - 2.25) / .6))
         u0 = (head.local(a, lo) - D.c).normalized()
         for i in range(M + 1):
             t = i / M; u = u0.slerp(Vector((0, 0, 1)), t); full = min(1.0, t * 3.2); skin = D.skin(u) + lift * .4

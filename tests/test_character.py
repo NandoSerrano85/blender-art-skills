@@ -462,6 +462,13 @@ def _():
     expect(all(x for x, _ in calm) and not any(x for x, _ in bare) and calm_ < bare_ * .8, f'normals stand {calm_:.1f} degrees from the shell, {bare_:.1f} on the bare surface; custom on every lock {all(x for x, _ in calm)}')
 
 
+@case('hair: the cap ends behind the locks and does not hang down past the ears')
+def _():
+    reset(); h = f.Head(1.0); cap = next(o for o in f.hair(h, None) if o.name.startswith('hair cap'))
+    low = min((v.co.z - h.at.z) / h.size for v in cap.data.vertices)
+    expect(low > .24, f'the cap comes down to {low:.2f} of the head: its rim shows as a block under the ear')
+
+
 @case('hair covers the head and every lock touches it')
 def _():
     h = f.Head(.24, (0, 0, 1.4)); locks = f.hair(h, bpy.data.materials.new('hair'))
