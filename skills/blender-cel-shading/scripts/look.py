@@ -1143,7 +1143,10 @@ def _face(got, doc, paths, worn):
     parent = ax.parent; name = None
     if parent is not None: name = ax.parent_bone if ax.parent_type == 'BONE' else parent.name
     on_bone = parent is not None and ax.parent_type == 'BONE'
-    node = next((q for q in paths if name and q[-1] == name and (not on_bone or parent.name in q[:-1])), None) if doc else None      # (two rigs both have a head bone)
+    import bpy
+    rigs = {o.name for o in bpy.data.objects if o.type == 'ARMATURE'}
+    own = lambda q: next((x for x in reversed(q[:-1]) if x in rigs), None) == parent.name      # the nearest rig above: two have a head bone, and one may hang on the other
+    node = next((q for q in paths if name and q[-1] == name and (not on_bone or own(q))), None) if doc else None
     if node is None:
         way = [_round3(_yup(v)) for v in (left, forward)]
     elif ax.parent_type == 'BONE':                          # a joint keeps the bone's own axes
@@ -1237,6 +1240,15 @@ def build(objects, glb=None, baked=(), unit=1.0):
             'findings': _findings(objects, entries, mats, doc, paths, scene, depsgraph, casting)}
 
 
+def _stem(path): return os.path.basename(path)[:-len('.look.json')] if path.endswith('.look.json') else os.path.splitext(os.path.basename(path))[0]
+
+
+def picture_files(objects, path):
+    """The pictures that write(objects, path) puts beside the look file, as paths."""
+    images = {s.material['face_map_picture'] for o in objects if o.type == 'MESH' for s in o.material_slots if s.material and s.material.get('face_map_picture')}
+    return [os.path.join(os.path.dirname(os.path.abspath(path)), f'{_stem(path)}.' + re.sub(r'\W+', '_', i.name) + '.png') for i in sorted(images, key=lambda i: i.name)]
+
+
 def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
     """Write the look of these objects to `path` and check it: returns report(path, glb) with 'path'. glb: the .glb beside it; left out, the
     file of the same name (fish.look.json: fish.glb) is read when it is there. A file at `path` is written over, whole or not at all."""
@@ -1249,7 +1261,7 @@ def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
         if 'face_map' not in e: continue
         import bpy
         img = bpy.data.images[e['face_map']['picture']]
-        stem = os.path.basename(path)[:-len('.look.json')] if path.endswith('.look.json') else os.path.splitext(os.path.basename(path))[0]
+        stem = _stem(path)
         safe = re.sub(r'\W+', '_', img.name); data = _face_map().engine_png(img); file, n = f'{stem}.{safe}.png', 1
         while pictures.get(file, data) != data: n += 1; file = f'{stem}.{safe}_{n}.png'                  # two names that differ only in signs
         e['face_map']['picture'] = file; pictures[file] = data
@@ -1267,6 +1279,9 @@ def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
     except OSError as e:
         if os.path.isfile(part): os.remove(part)
         raise OSError(f'the look file could not be written to {path}: {e.strerror or e}') from e
-    r = report(path, glb); r['path'] = path
+    r = report(path, glb); r['path'] = path; r['pictures'] = list(pictures)
+    for file in pictures:
+        if re.search(r'_\d+\.png$', file) and file[:file.rindex('_')] + '.png' in pictures:
+            r['notes'].append(should(f'two face map pictures have one file name in all but signs, and one is written as {file}: picture_ends in the .glb does not fit it', 'Build that face map with a name of its own (face_map.build(head, name=...))'))
     if not quiet: print(f'{path}: {len(r["materials"])} materials, {r["outlines"]} outlines'); finding.show(r['notes'], '  ')
     return r

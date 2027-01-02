@@ -25,13 +25,15 @@ face_map.check(m, skin)
 
 Turn `toon.light` and the face follows; turn or nod the head and the shapes go with it. To choose, render the face with the sun every 15 degrees round it, at heights 15, 45 and 80. `shapes=` takes your own, one for each angle in `angles=`: either shapes written like `face_map.SHAPES`, or black and white pictures in the face's UVs (white is lit). The lit part must only shrink from one to the next. `build` takes out any patch of light or shade that would stand alone and be smaller than about a twenty-fifth of the face each way, at every angle, so a small dot in your own shapes disappears; `check` names one in a picture that has it. The nose's shade is the exception: it is meant to be small, so a shape gives it apart (`nose=`, outlines in head heights across and up from the tip), and `check` holds it between `NOSE_LEAST` and `NOSE_MOST` while it stands alone. `noon=` is the shape under a sun overhead or underneath. For a rigged head give `bone=(armature, 'head')`; every material of one head takes the same `bone=`.
 
-Keep what `build` returns: `toon` and `check` need it. After the file is opened again, build again (materials made before read the new picture). Call `toon` again after renaming a bone. `size=512` takes a few seconds; 1024 takes about half a minute.
+Keep what `build` returns: `toon` and `check` need it. After the file is opened again, make the head by the same call once more, hand it the old mesh and build again (materials made before read the new picture): `h = face_map.head_of(bpy.data.objects['head'], f.Head(name='spare'))`. Call `toon` again after renaming a bone or the picture, or building at another size. Each head has materials of its own (`skin mio`, `skin ren`): one material holds one head's picture. Eye sockets or anything else that moves the head's points are made before `build`. A painted mask is saved before its path is given. `size=512` takes a few seconds; 1024 takes about half a minute.
 
 To draw your own masks: across the picture, the middle column is the middle of the face and the two edges lie 110 degrees round the head to each side (the character's left is to the right); from bottom to top it runs from 0.05 head heights under the chin to 0.05 over the crown. The eyes, nose and mouth sit at `head.face` heights: `row = (z + 0.05) / 1.10 * size`, counted from the bottom, and an array given to `build` has row 0 at the bottom.
 
 ## In an engine
 
 Export the head with custom properties, then `toon.look`. The look file's material entry gets `face_map`: the picture (a PNG beside it), `texcoord` (0 or 1: which set of UVs the picture lies in), `size`, `noon`, and the axes `left` and `forward` in the coordinates of `node` (or of the world when `node` is null). When `node` is a bone, the entry also has `bone` (its name) and `skeleton` (the path of the armature's node): ask the skeleton for it, because the kit's mesh and bone are both called `head` and an engine renames one of them. The head's custom properties (its node's `extras` in the `.glb`) hold the same axes, numbers, bone and skeleton; `picture_ends` is how the PNG's file name ends, after the look file's name. The PNG splits each 16-bit value into red (high byte) and green (low byte), because Godot 4 reads 8 bits a channel of any PNG. Load it as numbers: no sRGB, no mipmaps, no VRAM compression.
+
+A rig that hangs on a bone of another rig has no node of its own name in Godot, and the function below stops on it: hang it on the other rig's object, or take its `Skeleton3D` by hand.
 
 ### Godot 4.6
 
@@ -41,14 +43,14 @@ The shader draws the look file's `toon` fields `base`, `shadow`, `at` and `soft`
 static func face_axes(scene: Node, f: Dictionary) -> Array:
 	var turn := Basis.IDENTITY
 	if f.has("bone"):
-		var rig: Node = scene.find_child(f.skeleton[-1], true, false)
-		var skeleton: Skeleton3D = rig if rig is Skeleton3D else rig.find_children("*", "Skeleton3D", true, false)[0]
+		var rig: Node = scene.find_child(f.skeleton[-1].validate_node_name(), true, false)   # Godot turns . into _ in node names
+		var skeleton: Skeleton3D = rig if rig is Skeleton3D else rig.find_children("*", "Skeleton3D", false, false)[0]   # its own, not a rig that hangs below it
 		var bone := skeleton.find_bone(f.bone)
 		for i in skeleton.get_bone_count():   # Godot renames a bone whose name a mesh has: head_2
 			if bone < 0 and skeleton.get_bone_name(i).trim_prefix(f.bone + "_").is_valid_int(): bone = i
 		turn = skeleton.global_basis * skeleton.get_bone_global_pose(bone).basis
 	elif f.node != null:
-		turn = (scene.find_child(f.node[-1], true, false) as Node3D).global_basis
+		turn = (scene.find_child(f.node[-1].validate_node_name(), true, false) as Node3D).global_basis
 	turn = turn.orthonormalized()
 	return [turn * Vector3(f.left[0], f.left[1], f.left[2]), turn * Vector3(f.forward[0], f.forward[1], f.forward[2])]
 ```
@@ -64,7 +66,7 @@ uniform float soft = 0.012;
 uniform sampler2D face_picture : filter_linear, repeat_disable;
 uniform float size = 512.0;
 uniform bool second_uv = false;   // texcoord == 1
-uniform vec2 noon = vec2(0.2, 0.52);
+uniform vec2 noon = vec2(0.14, 0.52);
 uniform vec3 sun;
 uniform vec3 head_left;
 uniform vec3 head_forward;
@@ -99,7 +101,7 @@ void fragment() {
 	float across = smoothstep(0.0, 0.3, abs(ls) / max(level, 0.000001));
 	float both = min(low * 30.0, 1.0) * (1.0 - across) * 0.5;
 	float when = mix(read(0.0, mirrored, v), read(0.0, 1.0 - mirrored, v), both);
-	float over = (read(1.0, u, v) - 0.5) * 24.0;
+	float over = (read(1.0, u, v) - 0.5) * 64.0;
 	float mine = clamp(mix(clamp((when - turn) * PI, -1.0, 1.0), over, low), -1.0, 1.0);
 	float lit = mix(dot(normalize(world_normal), l), mine, read(2.0, u, v));
 	ALBEDO = mix(shadow, base, smoothstep(at - soft * 0.5, at + soft * 0.5, lit));
@@ -111,6 +113,6 @@ Colours come out as in Blender with a linear tonemapper and no glow.
 ## What it does not do
 
 - The ears, the neck and everything else stay on normals. Where the map hands over to them (a band along the side of the face) the two can disagree: `check` measures it.
-- The noon shape comes in quickly, between about 59 and 78 degrees up, so that a side sun at 60 still draws the side shape alone. With the sun behind, up to 44 % of the face changes over 2 degrees: in a game day of 20 minutes that is about 7 seconds, and a tenth of a degree (a third of a second) changes up to about 6 %. A slower change (`NOON`, wider) leaves ragged shade by the nose and lips at 60.
+- Toward noon the light comes down the face, forehead first and chin last, between about 59 and 82 degrees up; the socket, nose, lip and jaw marks keep the size they are drawn. With the sun behind, up to about a fifth of the face changes over 2 degrees (about 7 seconds of a 20-minute day), and a tenth of a degree changes up to about 3 %. Between 66 and 76 degrees up the bridge of the nose keeps a narrow bar of shade on a few angles, and with a side sun the forehead line has a corner: hair hides it.
 - Near overhead every direction of the sun shows the same noon shape, and from straight underneath too.
 - A fringe casts no shadow on the face; contact shade is painted (`paint=`).

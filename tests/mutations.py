@@ -109,7 +109,7 @@ FIXES = [
      "n.m('MULTIPLY', low, 30.0), 1.0)", "n.m('MULTIPLY', low, 0.0), 1.0)",
      'test_face_map', 'drawn from both sides'),
     ('the face map noon shape comes in only under a high sun', [K + 'face_map.py'],
-     'NOON = (0.2, 0.52)', 'NOON = (0.2, 0.90)',
+     'NOON = (0.14, 0.52)', 'NOON = (0.14, 0.90)',
      'test_face_map', 'drawn from both sides'),
     ('the face map has the front under the chin', [K + 'face_map.py'],
      'jaw = _ease(', 'jaw = 0 * _ease(',
@@ -145,7 +145,7 @@ FIXES = [
      "and t.id in axes and re.match", "and re.match",
      'test_face_map', 'in the look file and in the .glb'),
     ('the face map noon shape comes in over many small steps', [K + 'face_map.py'],
-     'NOON = (0.2, 0.52)', 'NOON = (0.44, 0.46)',
+     'NOON = (0.14, 0.52)', 'NOON = (0.44, 0.46)',
      'test_face_map', 'no tenth of a degree'),
     ('a texture set named after a map type (Metal032) keeps its colour map', [T + 'pbr.py'],
      "for i in range(len(words) - 1, -1 if len(words) == 1 else 0, -1):", "for i in range(len(words)):",          # read from the front, as the first version did

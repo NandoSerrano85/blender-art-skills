@@ -25,10 +25,8 @@ from finding import must, should
 UV = 'face_map'                     # the UV map the picture is placed by
 ROUND = math.radians(110)           # half the width of the picture, as an angle round the head
 LOW, HIGH = -0.05, 1.05             # its bottom and top, in head heights above the chin
-NOON = (0.2, 0.52)                  # level length of the sun's direction: all noon shape at the first (78 degrees up), none of it over the second (59)
-GAIN = 12.0                         # the noon picture holds the values -GAIN to GAIN: its shape's signed distance to its border, read by _noon()
-SMALL = 200.0                       # and how steep round its small marks
-BOW = 0.07                          # the forehead's noon value rises to the sides by this, in picture widths: the edge up there is bowed, not cut flat
+NOON = (0.14, 0.52)                  # level length of the sun's direction: all noon shape at the first (82 degrees up), none of it over the second (59)
+GAIN = 32.0                         # the noon picture holds the values -GAIN to GAIN: plus lit and minus shade, larger where the change comes sooner
 
 # ------------------------------------------------------------------ the shapes
 # Where they are written. Across (s): 0 the middle line, 1 the middle of the eye, 2 the outline of the face; + is the character's left, where
@@ -227,17 +225,6 @@ def _distance(mask):
     return np.sqrt(out)
 
 
-def _noon(d):
-    """The noon picture's value for a signed distance to its shape's border, in picture widths: steep at the border, so that no halo grows
-    round the small shapes while the sun comes down, and still rising far from it, so that no two distances cross the line together."""
-    return np.sign(d) * 3 * (1 - np.exp(-25 * np.abs(d))) + 5 * d
-
-
-def _signed(mask):
-    """Texels to the border of a mask: plus inside, minus outside."""
-    return np.where(mask, _distance(~mask) - .5, .5 - _distance(mask))
-
-
 def _islands(mask):
     """The connected patches of a mask, each as a list of its runs (row, first, past the last)."""
     edge = np.diff(np.pad(mask.astype(np.int8), ((0, 0), (1, 1))), axis=1)
@@ -368,7 +355,9 @@ def _picture(head, shapes, angles, size, noon, path, name, weight, told):
             if not told: told.append(print('face_map: a mask given as an array is read with row 0 at the bottom, as Blender keeps pictures (np.flipud an array read from the top)'))
         elif isinstance(given, bpy.types.Image): a = _toon._pixels_of(_toon._data_picture(given, 'face_map'))[..., 0]
         else:                                                       # from disk: read what is there now, and leave no picture behind
-            before = set(bpy.data.images); img = _toon._data_picture(given, 'face_map'); img.reload()
+            before = set(bpy.data.images); img = _toon._data_picture(given, 'face_map')
+            if img.is_dirty: raise ValueError(f'face_map: {img.name} is painted and not saved, and build reads the file on disk: save it (image.save()), or give the image itself (bpy.data.images[{img.name!r}])')
+            img.reload()
             a = _toon._pixels_of(img)[..., 0]
             if img not in before: bpy.data.images.remove(img)
         if a.ndim != 2 or a.shape[0] != a.shape[1]: raise ValueError(f'face_map: a drawn mask is square, in the face\'s UVs; this one is {a.shape}')
@@ -380,19 +369,11 @@ def _picture(head, shapes, angles, size, noon, path, name, weight, told):
         odd = (m ^ m[:, ::-1]) & (w > .5)
         if odd.mean() > 2e-3: raise ValueError(f'face_map: the {which} shape is not the same on both sides ({odd.sum()} texels): the picture is mirrored when the sun crosses over, and the face would jump')
     T = _no_islands(threshold(masks, angles), _least(size), _nose_box(x, z - head.face['nose_z']))
-    bow = BOW * np.clip(s / 2, -1, 1) ** 2 * _ease((v - 3.9) / .7)
-    small = np.zeros(high.shape, bool)                  # the nose's and the lip's marks: they keep to themselves (no halo, and late)
-    for patch in _islands(~high):
-        if sum(b - a for _, a, b in patch) < (size / 8) ** 2:
-            for r, a, b in patch: small[r, a:b] = True
-
-    def far(lit):
-        d = _signed(lit)
-        for axis in (0, 1): d = (np.roll(d, 1, axis) + 2 * d + np.roll(d, -1, axis)) / 4       # (unsmoothed, all the texels of one distance cross the line together)
-        return d / size
-    value_ = _noon(far(high | small) + bow)
-    if small.any(): value_ = np.minimum(value_, SMALL * far(~small))
-    N = np.clip(.5 + value_ / (2 * GAIN), 0, 1)
+    # the noon picture holds an order, crown to chin, and no distance: the small marks arrive at the size they are drawn, and the light comes
+    # down the face from the hair as the sun comes down behind
+    k = .06 * np.exp(np.clip(z, 0, 1) * 5.8) * (1 + .5 * np.clip(np.abs(s) / 2, 0, 1) ** 2)
+    under = np.maximum(k, 1.0 + 7 * np.clip(z, 0, .5) + 2.5 * np.clip(np.abs(s) / 2, 0, 1))      # (spread: one value for a whole patch would switch it at one angle)
+    N = np.clip(.5 + np.where(high, k, -under) / (2 * GAIN), 0, 1)
     values = np.hstack([T, N, np.clip(w, 0, 1)])
     name = name or head.mesh.name + ' face map'
     path = path or os.path.join(bpy.app.tempdir, name + '.png')
@@ -405,6 +386,20 @@ def _picture(head, shapes, angles, size, noon, path, name, weight, told):
     return FaceMap(head=head, image=img, angles=angles, masks=masks, noon=high, values=values, size=size, path=path, points=P)
 
 
+def head_of(mesh, spare):
+    """The figure.Head of a mesh that is already in the file (after it was opened again, say), so that build() and check() can have it.
+    spare: a head made now by the same call as the first one (f.Head(name='spare'), with its size, age, place and shape). Its mesh is taken
+    away and it holds `mesh` instead."""
+    was = spare.mesh
+    a, b = (np.empty(len(o.data.vertices) * 3, np.float32) for o in (was, mesh))
+    for got, o in ((a, was), (b, mesh)): o.data.vertices.foreach_get('co', got)
+    if a.shape != b.shape or np.abs(a - b).max() > 1e-3 * spare.size:
+        raise ValueError(f'face_map.head_of: {spare.mesh.name} is not the shape of {mesh.name}: make the spare head by the same call as the first, with its size, age and place')
+    data = was.data; bpy.data.objects.remove(was); bpy.data.meshes.remove(data)
+    spare.mesh = mesh
+    return spare
+
+
 # ------------------------------------------------------------------ the material
 def axes(head, bone=None, name=None, keep=None):
     """The empty that says which way the face looks: X the character's left, -Y forward, Z up. It is parented to the head, or to a bone of an
@@ -412,7 +407,7 @@ def axes(head, bone=None, name=None, keep=None):
     An empty of that name that a material already reads is reused (keep= names the material being made again)."""
     name = name or head.mesh.name + ' face axes'
     e = bpy.data.objects.get(name)
-    if e and (users := [m.name for m in bpy.data.materials if m.get(AXES) == e and m.name != keep]):
+    if e and (users := [m.name for m in bpy.data.materials if m.get(AXES) == e and m.name != keep and m.users]):
         on = e.parent_bone if e.parent_type == 'BONE' else None
         if not bone or (e.parent == bone[0] and on == bone[1]): return e                # the same head: its materials share the one empty
         raise ValueError(f'face_map: {name} is in use by {", ".join(users)} {"on the bone " + on if on else "on no bone"}. Give every material of this head the same bone=, '
@@ -489,6 +484,10 @@ def toon(name, color, face, shadow=None, bone=None, axes_of=None, **given):
     forward). Everything else as toon.toon; normal_map and cast do not go with a map."""
     for k in ('normal_map', 'cast'):
         if given.get(k): raise ValueError(f'face_map.toon: {k}= does not go with a face map, which draws the shade itself')
+    held = bpy.data.materials.get(name)
+    if held and held.get(PICTURE) not in (None, face.image):
+        other = sorted(o.name for o in bpy.data.objects if o.type == 'MESH' and o.data != face.head.mesh.data and any(s.material == held for s in o.material_slots))
+        if other: raise ValueError(f'face_map.toon: the material {name} is on {", ".join(other[:3])} and draws the face map of that head. Give this head\'s material a name of its own, e.g. {name + " " + face.head.mesh.name!r}')
     ax = axes_of or axes(face.head, bone, keep=name)
     mat = _toon.toon(name, color, shadow, lit_from=_node_value(face, ax), **given)
     mat[PROPERTY] = json.dumps({'uv': UV, 'size': face.size}); mat[PICTURE] = face.image; mat[AXES] = ax
@@ -677,6 +676,10 @@ def _of_the_axes(face, mat, N):
     if mat not in [s.material for s in face.head.mesh.material_slots]:
         N.append(must(f'{mat.name} is not on {face.head.mesh.name}: the head is drawn without its map', 'Put it in one of the head\'s material slots'))
     if not info: N.append(must(f'{mat.name} does not draw a face map as face_map.toon wires it', 'Make the material again (face_map.toon)')); return
+    told = json.loads(face.head.mesh.data.get(PROPERTY, '{}'))
+    ends = '.' + re.sub(r'\W+', '_', face.image.name) + '.png'
+    if info['size'] != face.size or told and (told.get('size'), told.get('picture_ends')) != (face.size, ends):
+        N.append(must(f'{mat.name} or {face.head.mesh.name} still says what an earlier picture was (its size or its name)', 'Call face_map.toon again'))
     if info['image'] != face.image: N.append(must(f'{mat.name} reads {info["image"].name}, not the picture of this face map', 'Make the material again (face_map.toon)'))
     ax, mesh = info['axes'], face.head.mesh
     bpy.context.view_layer.update()
