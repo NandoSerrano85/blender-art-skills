@@ -345,10 +345,18 @@ def _wind(wind):
     return w
 
 
-def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind, loop, seed, drawn, size, sway, tumble, facts, ground=None, total=None, twos=False, skip=()):
+def _front(camera, area):
+    """A small box a few metres before the camera, on the way to the tree: what has blown that far stands out from the crown.
+    None when the camera is too near the tree for a place between them."""
+    M = camera.matrix_world; eye = np.array(M.translation); to = (np.array(area[0]) + np.array(area[1])) / 2 - eye; to[2] = 0; far = float(np.linalg.norm(to))
+    if far < 5: return None
+    mid = eye + to / far * max(3.0, far * .45); lo = np.array([mid[0] - 1.3, mid[1] - 1.3, area[0][2]]); return lo, np.array([mid[0] + 1.3, mid[1] + 1.3, max(float(eye[2]) + 1.2, float(area[0][2]) + 2.0)])
+
+
+def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind, loop, seed, drawn, size, sway, tumble, facts, ground=None, total=None, twos=False, skip=(), front=None):
     """The one node tree of all that falls. speed, size, sway: (least, most); per_view: pieces that one still shows at amount 1; total: that many in all, whatever the view.
     Without an area the box goes with the camera and wraps in world places: each piece keeps its own path through the world, and the copy of it
-    nearest the camera is the one shown. skip: objects that shelter nothing."""
+    nearest the camera is the one shown. skip: objects that shelter nothing. front: a second box, that one piece in twelve falls through."""
     if not amount > 0: raise ValueError(f'{kind}: amount is {amount}; 1 is the usual fall, .3 a thin one, 3 a heavy one')
     wind, frames = _wind(wind), _loop_frames(loop); sc = bpy.context.scene; fps = sc.render.fps / sc.render.fps_base
     within = _scene_box(); floor = ground
@@ -403,6 +411,13 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
         x = M('ADD', t.random(train, K + 3, float(lo[0] - pad[0]), float(hi[0] + pad[0])), M('ADD', M('MULTIPLY', M('SUBTRACT', u, H / 2), slant[0]), swing_x))
         y = M('ADD', t.random(train, K + 12, float(lo[1] - pad[1]), float(hi[1] + pad[1])), M('ADD', M('MULTIPLY', M('SUBTRACT', u, H / 2), slant[1]), swing_y))
         z = M('SUBTRACT', float(hi[2]), u); deep = u
+        if front:
+            near_ = M('LESS_THAN', t.random(train, K + 30), 1 / 12)
+
+            def either(a, b): return M('ADD', a, M('MULTIPLY', near_, M('SUBTRACT', b, a)))
+            fx = M('ADD', t.random(train, K + 31, float(front[0][0]), float(front[1][0])), swing_x); fy = M('ADD', t.random(train, K + 32, float(front[0][1]), float(front[1][1])), swing_y)
+            drop = float(front[1][2] - front[0][2]); low_u = M('FLOORED_MODULO', u, drop)      # its own shorter fall, several in the time of one long one
+            x, y, z = either(x, fx), either(y, fy), either(z, M('SUBTRACT', float(front[1][2]), low_u))
     else:
         info = t.node('GeometryNodeObjectInfo', _label='camera'); info.inputs['Object'].default_value = cam
         fwd = t.node('FunctionNodeRotateVector', Vector=(0, 0, -1), Rotation=info.outputs['Rotation']).outputs[0]
@@ -422,7 +437,13 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
     alive = M('MULTIPLY', M('GREATER_THAN', deep, edge), M('LESS_THAN', deep, M('SUBTRACT', long, edge)))
     if T or area: alive = M('MULTIPLY', alive, M('MULTIPLY', M('GREATER_THAN', u, edge), M('LESS_THAN', u, M('SUBTRACT', long, edge))))
     if area:                                                                   # a box that was given holds all that shows
-        for axis, value in ((0, x), (1, y)): alive = M('MULTIPLY', alive, M('MULTIPLY', M('GREATER_THAN', value, float(lo[axis])), M('LESS_THAN', value, float(hi[axis]))))
+        inside = 1.0
+        for axis, value in ((0, x), (1, y)): inside = M('MULTIPLY', inside, M('MULTIPLY', M('GREATER_THAN', value, float(lo[axis])), M('LESS_THAN', value, float(hi[axis]))))
+        if front: inside = M('MAXIMUM', inside, near_)
+        alive = M('MULTIPLY', alive, inside)
+        if front:                                                              # no size where the short fall starts over
+            fits = M('MAXIMUM', M('SUBTRACT', 1.0, near_), M('MULTIPLY', M('GREATER_THAN', low_u, edge), M('LESS_THAN', low_u, M('SUBTRACT', drop, edge))))
+            alive = M('MULTIPLY', alive, fits)
     else:
         alive = M('MULTIPLY', alive, M('LESS_THAN', deep, M('SUBTRACT', long, edge)))
         if floor is not None: alive = M('MULTIPLY', alive, M('GREATER_THAN', z, float(floor)))
@@ -474,8 +495,8 @@ def snow(amount=1.0, wind=.3, loop=False, seed=1, drawn=False, camera=None, area
     a = pixel(cam) if cam else .0006
     flake = .009; far = min(flake / (a * .7), 60.0); near = max(.8, flake * 2.2 / (a * 22))             # gone into the air under .7 pixel; no flake over 22 pixels
     if drawn:
-        white = _flat('drawn snow', (1, 1, 1)); shade = _flat('drawn snow shade', _lin('#cfdcf4')); sources = [_disc('drawn flake', white, 8), _disc('drawn flake star', white, 6, .5), _disc('drawn flake round', shade, 10)]
-        size, n = (.007, .022), 1100
+        white = _flat('drawn snow', (1, 1, 1)); shade = _flat('drawn snow shade', _lin('#cfdcf4')); sources = [_disc('drawn flake', white, 10), _disc('drawn flake star', white, 6, .38), _disc('drawn flake round', shade, 10)]
+        size, n = (.01, .032), 650
     else:
         white = _soft(_lit('snow flake', (.93, .95, 1), through=.5, glow=.12), near, near * 4); sources = [_lump(f'flake {i}', white, seed * 10 + i) for i in range(4)]; size, n = (.0035, .012), 3600
     return _fall('snow', sources, cam, area, near, far, n, amount, (.7, 1.3), wind, loop, seed, drawn, size, (.03, .18), None, dict(size=sum(size)), ground, twos=twos)
@@ -489,7 +510,7 @@ def rain(amount=1.0, wind=.6, loop=False, seed=1, drawn=False, camera=None, area
     a = pixel(cam) if cam else .0006
     width = .0045; far = min(width / (a * .25), 35.0); near = max(1.2, width / (a * 5))
     if drawn:
-        sources = [_streak('drawn drop', _flat('drawn rain', _lin('#d6e6ff'), alpha=.75), taper=True)]; n, shutter, width, size = 500, shutter * 2.4, width * 1.4, (.8, 1.2)
+        sources = [_streak('drawn drop', _flat('drawn rain', _lin('#eef5ff'), alpha=.9), taper=True)]; n, shutter, width, size = 220, shutter * 4.5, width * 2.0, (.8, 1.2)
     else:
         sources = [_streak('drop', _lit('rain drop', (.75, .8, .88), through=.6, glow=.35, alpha=.45))]; n, size = 2600, (.7, 1.3)
     return _fall('rain', sources, cam, area, near, far, n, amount, (7.0, 9.5), wind, loop, seed, drawn, size, (0.0, .01), None, dict(width=width, shutter=shutter, size=width), ground, twos=twos)
@@ -514,14 +535,14 @@ def leaves(tree=None, amount=1.0, wind=.35, loop=False, seed=1, drawn=False, cam
         length = .09
         sources = [_leaf_shape(f'fallen leaf {i}', _flat(f'drawn leaf {i}', c) if drawn else _lit(f'fallen leaf {i}', c, through=.45, glow=.04), seed * 10 + i) for i, c in enumerate(colors)]
     unit = shapes or (wood is not None and color is None)                  # these are the size they are; the made ones are 1 long
-    size = (.8, 1.15) if unit else (length * .75, length * 1.15)
+    size = (1.1, 1.5) if unit else (length, length * 1.5)              # a little over life size, or they are lost against a crown
     far = min(length / (a * 3), 45.0); near = max(.8, length / (a * 70))
     if wood is not None and area is None:
         bpy.context.view_layer.update(); B = np.array([wood.matrix_world @ Vector(c) for c in wood.bound_box]); lo, hi = B.min(0), B.max(0)
         base = float(lo[2]) if ground is None else ground; tall = float(hi[2]) - base; W = _wind(wind); drift = [x / .9 * tall * .5 for x in W]
         area = ((float(lo[0]) + min(drift[0], 0), float(lo[1]) + min(drift[1], 0), base), (float(hi[0]) + max(drift[0], 0), float(hi[1]) + max(drift[1], 0), base + tall * .7))
         volume = float(np.prod(np.array(area[1]) - np.array(area[0])))
-        return _fall('leaves', sources, cam, area, .1, 1e4, 0, amount, (.55, 1.1), wind, loop, seed, drawn, size, (.12, .45), (1.1, .5), dict(size=length, tree=wood.name), ground, total=max(80.0, min(volume * 2.0, 2500.0)), twos=twos, skip={wood, *wood.children})
+        return _fall('leaves', sources, cam, area, .1, 1e4, 0, amount, (.55, 1.1), wind, loop, seed, drawn, size, (.12, .45), (1.1, .5), dict(size=length, tree=wood.name), ground, total=max(60.0, min(volume * 1.2, 1500.0)), twos=twos, skip={wood, *wood.children}, front=_front(cam, area) if cam else None)
     return _fall('leaves', sources, cam, area, near, far, 70, amount, (.55, 1.1), wind, loop, seed, drawn, size, (.12, .45), (1.1, .5), dict(size=length), ground, twos=twos)
 
 
