@@ -95,6 +95,8 @@ def _():
     h = head(); s = sheet.strip(colours(), out('s.png'))
     refused(lambda: sheet.patch(h.mesh, s), 'box')
     refused(lambda: sheet.patch(h.mesh, s, box=(-2, 0, 2, 1)), 'past the head'); refused(lambda: sheet.patch(h.mesh, s, box=(3, 0, 4, 1)), 'past the head')
+    clear = np.zeros((16, 32, 4), np.float32); img = bpy.data.images.new('clear', 32, 16, alpha=True); img.pixels.foreach_set(clear.ravel())
+    refused(lambda: sheet.patch(h.mesh, sheet.strip([img], out('clear.png')), box=(3, 0, 4, 1)), 'everywhere')
     wide = sheet.patch(h.mesh, sheet.strip([picture(out('n.png'), (1, 0, 0), size=(160, 16))], out('n_s.png')), name='wide', box=(-.5, .3, .5, .5))
     xs = [v.co.x for v in wide.data.vertices]; expect(.2 < max(xs) < .48 and len(xs) < 625, f'clear cells past the head are not left open: {len(xs)} points to x {max(xs):.2f}'); bpy.data.objects.remove(wide)
     p = sheet.patch(h.mesh, s, box=BOX); bpy.context.view_layer.update()
