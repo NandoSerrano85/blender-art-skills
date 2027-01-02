@@ -14,6 +14,7 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or
 from mathutils import Vector, Matrix, Quaternion, Euler
 import finding, joining
 from finding import must, note, should
+from hands import HANDS, hand, hand_poses      # hands with fingers: m.hand(rig, 'L', 'fist')
 
 
 # ------------------------------------------------------------------ curves
