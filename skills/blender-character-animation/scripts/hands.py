@@ -241,14 +241,12 @@ def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0, aim=3.0, beside=.95
         if skin: c += skin(dirs, pts)
         return c, dirs
 
-    found = None                                               # a search from several starts, or it stops beside the first obstacle
-    rnd = random.Random(1)                                     # the same throws every time, so the same hand gives the same thumb
-    for start in [((40, -40), (5, -40), (-30, -25)), ((30, -55), (-10, -55), (-60, -30)), ((20, -35), (-40, -55), (-80, -20)), ((50, -55), (10, -70), (-40, -50)),
-                  ((45, -55), (-60, -45), (-90, -10)), ((20, -65), (-45, -60), (-100, 10)), ((60, -45), (-20, -70), (-80, -30)),
-                  ((53, -57), (-11, -25), (12, -12)), ((71, -45), (-5, -62), (-36, 5)), ((18, -38), (-35, -45), (-75, -25)), ((10, -45), (-50, -40), (-85, -10)),
-                  *[tuple((rnd.uniform(-60, 80), rnd.uniform(-80, 20)) for _ in range(3)) for _ in range(24)]]:
-        best = [[math.radians(a), math.radians(e)] for a, e in start]; have = cost(best)[0]; step = math.radians(20)
-        while step > math.radians(.4):
+    found = None                                               # a search from several starts, or it stops beside the first obstacle: all of them
+    rnd = random.Random(1)                                     # roughly, then the best few finely. The same throws every time, so the same hand, the same thumb
+
+    def descend(angles, step, least):
+        best = [list(x) for x in angles]; have = cost(best)[0]
+        while step > least:
             moved = False
             for i in range(3):
                 for j in (0, 1):
@@ -256,6 +254,15 @@ def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0, aim=3.0, beside=.95
                         trial = [list(x) for x in best]; trial[i][j] += sign; c = cost(trial)[0]
                         if c < have - 1e-6: best, have, moved = trial, c, True; break
             if not moved: step /= 2
+        return have, best
+
+    starts = [((40, -40), (5, -40), (-30, -25)), ((30, -55), (-10, -55), (-60, -30)), ((20, -35), (-40, -55), (-80, -20)), ((50, -55), (10, -70), (-40, -50)),
+                  ((45, -55), (-60, -45), (-90, -10)), ((20, -65), (-45, -60), (-100, 10)), ((60, -45), (-20, -70), (-80, -30)),
+                  ((53, -57), (-11, -25), (12, -12)), ((71, -45), (-5, -62), (-36, 5)), ((18, -38), (-35, -45), (-75, -25)), ((10, -45), (-50, -40), (-85, -10)),
+                  *[tuple((rnd.uniform(-60, 80), rnd.uniform(-80, 20)) for _ in range(3)) for _ in range(24)]]
+    rough = sorted((descend([[math.radians(a), math.radians(e)] for a, e in start], math.radians(20), math.radians(4)) for start in starts), key=lambda x: x[0])
+    for _, angles in rough[:5]:
+        have, best = descend(angles, math.radians(5), math.radians(.4))
         if found is None or have < found[0]: found = (have, cost(best)[1])
     return found[1]
 
@@ -286,6 +293,29 @@ def _thickness(far, centre, axis, reach):
             if hit[0] is not None: hits.append(hit[3])
     if len(hits) < 18: raise ValueError(f'hold: no grip round the point given ({len(hits)} of 36 rays from it meet the surface within {reach * 1000:.0f} mm): is it inside the handle, in the prop\'s own space?')
     return sorted(hits)[len(hits) // 2]
+
+
+def _shares(rig, vertex, names):
+    """The bones that carry a point of a mesh, each with its share, as the armature weighs them: by their weights over the sum of them all."""
+    on = [(names.get(g.group), g.weight) for g in vertex.groups if names.get(g.group) in rig.data.bones]; total = sum(w for _, w in on) or 1.0
+    return [(n, w / total) for n, w in on]
+
+
+def _as_posed(p, shares, moves):
+    """A point of the skin at rest, carried the way the armature carries it. moves: {bone: (where its head went, how it turned, its head at rest)}."""
+    return p + sum(((at + G @ (p - head) - p) * w for n, w in shares if n in moves for at, G, head in (moves[n],)), Vector())
+
+
+def _flare(far, r, reach, way):
+    """How far from the middle, toward `way` (1 the thumb's end, -1 the other), something stands out of the grip (a guard, a pommel), or the grip
+    ends: (distance, whether something stands out). far: the prop in the grip's frame."""
+    V, F = far; tree = BVHTree.FromPolygons(V, F); s = 0.0
+    while s < reach:
+        out = [tree.ray_cast(Vector((0, 0, way * s)) + d * reach, -d, reach) for d in (Vector((1, 0, 0)), Vector((-1, 0, 0)), Vector((0, 1, 0)), Vector((0, -1, 0)))]
+        if any(hit[0] is not None and reach - hit[3] > 1.5 * r for hit in out): return s, True
+        if all(hit[0] is None for hit in out): return s, False
+        s += .005 * reach
+    return reach, False
 
 
 def _skin(rig, side, meshes):
@@ -353,6 +383,12 @@ def hold(rig, side, prop, grip=None, frame=1, meshes=None, attach=True):
     r = _thickness((V, F), Vector(), Vector((0, 0, 1)), .45 * h.long)
     if r > .22 * h.long: raise ValueError(f'hold: the grip of {prop.name} is {2 * r * size * 1000:.0f} mm thick, and this hand closes round up to {.45 * h.long * size * 1000:.0f} mm')
     centre, axis, _ = grip_place(rig, side, 2 * r); skin = _skin(rig, side, meshes); give = .0012 / size
+    thick = _fat(rig, side, h) * h.long; base = {f: (h.bones[f][0][0] - centre).dot(axis) for f in ('index', 'little')}
+    top, guarded = _flare((V, F), r, h.long, 1); need = base['index'] + 2 * RADIUS['thumb'] * thick      # the room a thumb takes beside the first finger
+    slide = min(need - top, _flare((V, F), r, h.long, -1)[0] + base['little'] - RADIUS['little'] * thick) if guarded else 0.0
+    if slide > .002 / size:                                    # the hand goes down the grip, away from the guard, as far as the grip is long
+        V = [v + Vector((0, 0, slide)) for v in V]; local.translation = local.translation - local.col[2].to_3d() * slide * size
+        print(f'hold: the hand takes {prop.name} {slide * size * 1000:.0f} mm further from what stands out at its thumb\'s end')
     knuckles = (h.along - axis * h.along.dot(axis)).normalized(); turn = Matrix((knuckles, axis.cross(knuckles), axis)).transposed()
     for _ in range(12):                                       # against the palm: out while its skin is inside the grip, in while there is a gap
         M = Matrix.Translation(centre) @ turn.to_4x4(); far = _tree([M @ v for v in V], F)
@@ -368,17 +404,12 @@ def hold(rig, side, prop, grip=None, frame=1, meshes=None, attach=True):
         for k, ((d, a), (head, tail)) in enumerate(zip(_finger(h, f, out[f]), h.bones[f])):
             moves[f'{f} {k + 1}.{side}'] = (laid[f][k], _basis(d, a) @ _basis((tail - head).normalized(), a_rest).transposed(), head)
 
-    def as_posed(p, shares, moves):
-        """A point of the skin at rest, carried the way the armature carries it: by each bone by its share."""
-        return p + sum(((at + G @ (p - head) - p) * w for n, w in shares if n in moves for at, G, head in (moves[n],)), Vector())
-
     own = [[], [], []]; on_V = []; on_F = []                  # the thumb's skin, bone by bone, and the skin of the closed fingers
     for o in meshes:
         T = rig.matrix_world.inverted() @ o.matrix_world; at = {g.index: g.name for g in o.vertex_groups}; number = {}
         for v in o.data.vertices:
-            shares = [(at.get(g.group, ''), g.weight) for g in v.groups if at.get(g.group) in rig.data.bones]; total = sum(w for _, w in shares) or 1.0
-            shares = [(n, w / total) for n, w in shares]; name, most = max(shares, key=lambda x: x[1], default=('', 0.0))      # the armature goes by shares, not by the weights as painted
-            if name in moves and most > .3: number[v.index] = len(on_V); on_V.append(as_posed(T @ v.co, shares, moves))
+            shares = _shares(rig, v, at); name, most = max(shares, key=lambda x: x[1], default=('', 0.0))      # the armature goes by shares, not by the weights as painted
+            if name in moves and most > .3: number[v.index] = len(on_V); on_V.append(_as_posed(T @ v.co, shares, moves))
             w = [dict(shares).get(f'thumb {k}.{side}', 0.0) for k in (1, 2, 3)]; k = max(range(3), key=w.__getitem__)
             if w[k] > .3: own[k].append((T @ v.co, [(f'thumb {i + 1}.{side}', x) for i, x in enumerate(w) if x]))      # as the armature weighs them: by their share of all its weights
         o.data.calc_loop_triangles()
@@ -399,7 +430,7 @@ def hold(rig, side, prop, grip=None, frame=1, meshes=None, attach=True):
         deep = off = 0.0; worst.clear(); turned = _thumb_frames(h, dirs, centre - joints[1])
         bones = {f'thumb {k + 1}.{side}': (joints[k], G, h.bones['thumb'][k][0]) for k, G in enumerate(turned)}
         for k, pts in enumerate(own):
-            now = [as_posed(p, shares, bones) for p, shares in pts]; ds = [far(q) for q in now]
+            now = [_as_posed(p, shares, bones) for p, shares in pts]; ds = [far(q) for q in now]
             if ds: worst.append(-min(ds)); deep += max(0.0, worst[-1] - give)
             if k and ds: worst.append(-min(closed(q) for q in now)); deep += max(0.0, worst[-1] - give)
             if k == 2 and ds: off = min(min(on_fingers.find(q)[2], on_grip(q)) for q in now)      # on a finger or on the grip itself: resting on a guard is not a hold

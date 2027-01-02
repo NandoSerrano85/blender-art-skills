@@ -133,6 +133,28 @@ def _():
         notes = rc.grip(rig, prop, 'L', quiet=True)['notes']; expect(said(notes, "palm's side"), f'{heads} heads, the thumb behind the grip: {[str(n) for n in notes]}')
 
 
+@case('a small thick hand slides down the grip, clear of a guard its thumb has no room under')
+def _():
+    _, rig = built(4); prop = sword(); got = m.hold(rig, 'L', prop, frame=None); h = hands.Hand(rig, 'L')
+    expect(not got['notes'], f'{[str(n) for n in got["notes"]]}')
+    M = rig.matrix_world @ rig.pose.bones['hand.L'].matrix @ rig.data.bones['hand.L'].matrix_local.inverted()
+    held = prop.matrix_world.inverted() @ (M @ got['at']); expect(-.05 < held.z < -.005, f'the hand is at {held.z * 1000:.0f} mm from the grip point along the grip, toward the guard above zero')
+
+
+@case('the skin the thumb search measures is the skin the armature makes, whatever the weights of a point add up to')
+def _():
+    light, rig = built(); m.hand(rig, 'L', 'fist', frame=None); bpy.context.view_layer.update(); mesh = light.mesh
+    for v in mesh.data.vertices:                                   # weights as a hand paints them: not adding up to one
+        for g in v.groups: g.weight *= .5
+    mesh.data.update(); bpy.context.view_layer.update()
+    names = {g.index: g.name for g in mesh.vertex_groups}; T = rig.matrix_world.inverted() @ mesh.matrix_world
+    moves = {b.name: (b.head.copy(), (b.matrix @ b.bone.matrix_local.inverted()).to_3x3(), b.bone.head_local.copy()) for b in rig.pose.bones}
+    ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()); posed_at = ev.to_mesh()
+    off = max((hands._as_posed(T @ v.co, hands._shares(rig, v, names), moves) - T @ posed_at.vertices[v.index].co).length
+              for v in mesh.data.vertices if any(names[g.group].startswith('thumb') and names[g.group].endswith('.L') for g in v.groups))
+    expect(off < .0005, f'a point of the thumb is measured {off * 1000:.1f} mm from where the armature puts it')
+
+
 @case('each hand pose gives the angles of the table back, the same on both hands')
 def _():
     _, rig = built(); worst = off = 0.0

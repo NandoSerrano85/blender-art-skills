@@ -106,7 +106,9 @@ FIXES = [
     ('hands: a thumb behind the grip is reported', RC,
      'if _thumb_behind(rig, side): notes.append', 'if False: notes.append', 'test_hands', 'the thumb comes round the other side'),
     ('hands: the held thumb is sent round to the fingertips\' side', HA,
-     'target = c + ax * ((spot - c).dot(ax)', 'target_ = c + ax * ((spot - c).dot(ax)', 'test_hands', 'the thumb comes round the other side'),
+     'c += 30 * max(0, radius * .8 - (centre - pts[3]).dot(h.back)) / h.long', 'c += 30 * max(0, radius * .8 + (centre - pts[3]).dot(h.back)) / h.long', 'test_hands', 'the thumb comes round the other side'),
     ('hands: a skin weight counts by its share in the search', HA,
-     "if at.get(g.group) in rig.data.bones]; total = sum(w for _, w in shares) or 1.0", "if at.get(g.group) in rig.data.bones]; total = 1.0", 'test_hands', 'the thumb comes round the other side'),
+     'return [(n, w / total) for n, w in on]', 'return on', 'test_hands', 'the skin the thumb search measures'),
+    ('hands: a thick hand slides clear of a guard', HA,
+     'if slide > .002 / size:', 'if False:', 'test_hands', 'a small thick hand slides down the grip'),
 ]
