@@ -306,7 +306,7 @@ def _():
 def _():
     def lifts(cuts):
         reset(); h = f.Head.from_cuts(ROWS, face=PLACES) if cuts else f.Head()
-        m = {k: bpy.data.materials.new(k) for k in MATS}; parts = f.eyes(h, m); bpy.context.view_layer.update()
+        m = {k: bpy.data.materials.new(k) for k in MATS}; parts = f.eyes(h, m) + f.nose(h, m['line']); bpy.context.view_layer.update()
         out = {}
         for o in parts:
             gaps = []
@@ -317,7 +317,7 @@ def _():
             out[o.name] = (min(gaps), sorted(gaps)[len(gaps) // 2])
         return out
     low, own = lifts(True), lifts(False)
-    for name in ('eye white.L', 'iris.L', 'pupil.L', 'lash.L', 'brow.L'):
+    for name in ('eye white.L', 'iris.L', 'pupil.L', 'lash.L', 'brow.L', 'nose'):
         expect(low[name][1] < .45 * own[name][1], f'{name} stands {low[name][1]:.4f} off a head from cuts and {own[name][1]:.4f} off the kit\'s')
     expect(low['eye white.L'][0] > 0, f'the eye white goes under the skin: {low["eye white.L"][0]:.5f}')
     expect(low['eye white.L'][1] < low['iris.L'][1] < low['pupil.L'][1] < low['lash.L'][1], 'the layers are out of order')

@@ -579,7 +579,7 @@ def nose(head, material, z=None, size=None, side=1, mm=False):
     collect round it. z and size not given are the head's own. mm: z in millimetres from the chin; size stays a factor."""
     if mm and z is not None: z = head.mm(z)
     z = head.face['nose_z'] if z is None else z; size = head.face['nose_width'] if size is None else size
-    return [head.stroke('nose', [(side * .004 * size, z + .030 * size), (side * .015 * size, z + .006 * size), (side * .002 * size, z - .004 * size)], [.001, .0075 * size, .002], material, .010)]
+    return [head.stroke('nose', [(side * .004 * size, z + .030 * size), (side * .015 * size, z + .006 * size), (side * .002 * size, z - .004 * size)], [.001, .0075 * size, .002], material, .010 * (.12 if hasattr(head, '_cut') else 1.0))]
 
 
 def _ear_path(head, z, grown):
