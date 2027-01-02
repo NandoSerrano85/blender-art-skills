@@ -3899,7 +3899,7 @@ FIXES = [
      'if any(a is None or a.name not in sc.objects for a in lamps):', 'if False:',
      'test_nature', 'each sun has a leaf'),
     ('each sun has a leaf paint of its own', [N + 'land.py'],
-     '*((lamp.name,) if lamp else ())', '',
+     '*((lamp.name,) if lamp else ()), ', '',
      'test_nature', 'each sun has a leaf'),
     ('a leaf paint made before is given the sun that is there now', [N + 'land.py'],
      'for d in m.node_tree.animation_data.drivers: d.driver.variables[0].targets[0].id = lamp', 'pass',
