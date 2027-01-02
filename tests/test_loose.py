@@ -260,6 +260,40 @@ def _():
     else: expect(False, 'a second skirt of the same name took the bones of the first')
 
 
+@case('a long back panel goes back with the rear shin, and one that stays is reported')
+def _():
+    body, rig = figure(); H = g._height(body); shirt, shorts = worn(body); waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    skirt = skirt_on(body, [shorts, shirt])
+    back = l.sheet(body, top=waist - .018, hem=knee - .19, over=[shorts, shirt, skirt], panels=[(152, 208)], flare=.03, gap=.012, gap_top=.005, swing=skirt, name='back panel')
+    stride = {'stride': l.poses(body)['stride']}; turn = l.swung(rig, stride['stride'])
+    expect(turn['back panel'][0] > turn['skirt back L'][0] + 8, f'the long panel turns {turn["back panel"][0]:.0f}°, the short one {turn["skirt back L"][0]:.0f}°')
+    r = l.clearance(body, [skirt, back], over=[shorts, shirt], poses_=stride, quiet=True); good = r['poses']['stride']['back panel']['area'] * 1e4
+    expect(good < 5, f'stride: {good:.0f} cm² stands out through a panel that follows the shin')
+    del rig.data.bones['back panel']['reach']; r = l.clearance(body, [skirt, back], over=[shorts, shirt], poses_=stride, quiet=True)
+    bad = r['poses']['stride']['back panel']['area'] * 1e4
+    expect(bad > 20 and any('back panel' in n and 'stride' in n for n in said(r)), f'a shin through the panel went unreported: {bad:.0f} cm², {said(r)}')
+
+
+@case('a skirt that opens less turns further with the thigh, and clears the knee up and the squat')
+def _():
+    body, rig = figure('man'); shirt, shorts = worn(body); waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    cloth = l.sheet(body, top=waist + .014, hem=knee + .09, over=[shorts, shirt], panels=l.PANELS, swing=True, flare=[(0, .16), (80, .15), (135, .04), (225, .04), (280, .15)], gap=.02, gap_top=.006, name='tunic')
+    r = l.clearance(body, [cloth], over=[shorts, shirt], quiet=True)
+    for pose in ('knee up', 'squat'):
+        got = r['poses'][pose]['tunic']['area'] * 1e4; expect(got < 4, f'{pose}: {got:.0f} cm² stands out through it')
+
+
+@case('strips hung from one collar ring each take their own part of it')
+def _():
+    body, rig = figure(); H = g._height(body); shirt, shorts = worn(body); sh, neck, knee = l.level(body, 'shoulder'), l.level(body, 'neck'), l.level(body, 'knee')
+    strips = l.sheet(body, top=sh - .035, collar=([(80, neck + .04), (180, neck + .05)], (75, 175)), hem=knee, over=[shirt], panels=[(100, 122), (128, 150), (156, 178)], flare=.04, gap=.03, gap_top=.026, name='cape')
+    P = outer(strips); top = [p for p in P if p.z > (neck + .02) * H]
+    angles = [l.angle_of(body, p) % 360 for p in top]
+    expect(top and max(angles) - min(angles) > 60, f'the strips do not hang from a ring round the neck: {len(top)} points up there')
+    twice = sum(1 for i, p in enumerate(top) if any((p - q).length < .001 * H for q in top[i + 1:]))
+    expect(twice < 4, f'{twice} of {len(top)} points at the neck lie on another: each strip took the whole ring')
+
+
 @case('a flat part laid on the vest lies on it and moves with it')
 def _():
     body, rig = figure(); H = g._height(body); vest = g.tshirt(body, offset=.012 * H, name='vest')
