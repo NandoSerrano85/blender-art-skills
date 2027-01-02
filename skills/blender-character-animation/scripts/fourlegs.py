@@ -72,7 +72,6 @@ TABLES = {'paw': 'dog'}      # the measured joint ranges that a stance has (join
 SHORT, LEAD = .6, .15   # a trunk (shoulder to hip) under SHORT of the hip height, as a giraffe's: at a walk the front foot lands LEAD of
 #                a cycle after the hind foot of its side, not .25 (nearer the pace; House, no source read)
 LONGEST = 1.7  # hip heights: no default stride of a walk is longer, however long the body. House
-HAND = .05     # hip heights over which the weights are evened out above the elbows and knees. House
 ROCK = 4.5     # degrees the back rocks to either side of level at most as shoulders and hips rise apart. House
 SOFT = .2      # how far the swing is smoothed, as a share of its frames. House
 ROLL, ROLLS_FROM = 35, .55      # degrees the heel is up about the toe as a foot leaves the ground, and from which share of its stance on. House
@@ -221,7 +220,10 @@ def fit(mesh=None, points=None, name=None, quiet=False):
     J = _point(data['head'], 'head') if 'head' in data else _along(head_way, .55); J.x = 0
     bones['neck'] = (S, J, 'chest'); bones['head'] = (J, head_way[-1], 'neck')
     tail = centre['tail']                                        # either way round: it starts at the end nearest the hips
-    turned = len(tail) > 1 and (tail[-1] - H).length < .6 * (tail[0] - H).length      # only when the other end is clearly the one at the hips: a tail that hangs ends near them too
+    turned = False
+    if len(tail) > 1:        # the end clearly nearer the hips is the root; a tail that hangs ends about as near, and there the root is the end further forward
+        a, b = (tail[0] - H).length, (tail[-1] - H).length
+        turned = b < .6 * a or (a >= .6 * b and tail[-1].y < tail[0].y - .005 * tall)
     if turned: tail = tail[::-1]
     if len(tail) == 1: tail = [H] + tail
     if len(tail) > 1 and sum((b - a).length for a, b in zip(tail, tail[1:])) > .1 * tall:
@@ -259,7 +261,7 @@ def bind(mesh, rig, **auto):
     paw or hoof this short, and the standing sole then creeps over the ground."""
     info = _info(rig, 'bind'); motion.bind_auto(mesh, rig, **auto); M = rig.matrix_world.inverted() @ mesh.matrix_world; t, floor = info['tall'], info['floor']
     names = {g.index: g.name for g in mesh.vertex_groups if g.name in rig.data.bones}; P = [M @ v.co for v in mesh.data.vertices]
-    soles = _soles(rig, info); fixed = set(); near = _joined(mesh)
+    soles = _soles(rig, info); near = _joined(mesh)
     for pair, c in info['legs'].items():
         last = rig.data.bones[c['bones'][-1]]; top = last.head_local.z - floor; sole = last.tail_local; toe = c['toe'][1]
         if c['stance'] == 'flat': top *= .6
@@ -272,11 +274,8 @@ def bind(mesh, rig, **auto):
             for n, w in old.items():
                 if n != last.name: mesh.vertex_groups[n].add([i], w * (1 - share), 'REPLACE') if w * (1 - share) > .0005 else mesh.vertex_groups[n].remove([i])
             group.add([i], old.get(last.name, 0) * (1 - share) + share, 'REPLACE')
-            if share >= 1: fixed.add(i)
     _down_the_leg(mesh, rig, info, P)
     _trunk_keeps_its_skin(mesh, rig, info, P)
-    _evened(mesh, rig, info, P, fixed)
-    _trunk_keeps_its_skin(mesh, rig, info, P)      # and what the evening carried back out onto the trunk
     _own_side(mesh, rig, info, P)
     _four_at_most(mesh, rig)
     return mesh
@@ -359,36 +358,6 @@ def _down_the_leg(mesh, rig, info, P):
                 share = _ease((P[v.index].z - low - .25 * (high - low)) / (.45 * (high - low)))
                 if w <= 0 or share <= 0: continue
                 to.add([v.index], w * share, 'ADD'); g.add([v.index], w * (1 - share), 'REPLACE')
-
-
-def _evened(mesh, rig, info, P, fixed):
-    """Even out the weights over the skin, all but the feet (fixed: their points), so that no seam is left where one rule ends and no point stands
-    alone: each takes after its neighbours, over about HAND of the height of the hips however dense the mesh is."""
-    names = {g.index: g.name for g in mesh.vertex_groups if g.name in rig.data.bones}; t = info['tall']
-    area = [i for i in range(len(P)) if i not in fixed]
-    near = {i: [] for i in area}; long = []
-    for e in mesh.data.edges:
-        a, b = e.vertices
-        for i, j in ((a, b), (b, a)):
-            if i in near: near[i].append(j); long.append((P[a] - P[b]).length)
-    if not long: return
-    long.sort(); times = min(90, int((HAND * t / max(long[len(long) // 2], 1e-9)) ** 2 + .5))
-    if not times: return                                              # a coarse mesh: its faces are already that wide
-    W = {i: {names[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.group in names} for i in set(area) | {j for i in area for j in near[i]}}
-    for _ in range(times):
-        new = {}
-        for i in area:
-            if not near[i]: continue
-            got = {n: w / 2 for n, w in W[i].items()}
-            for j in near[i]:
-                for n, w in W[j].items(): got[n] = got.get(n, 0) + w / (2 * len(near[i]))
-            new[i] = got
-        W.update(new)
-    for i in area:
-        for n in [names[g.group] for g in mesh.data.vertices[i].groups if g.group in names]:
-            if W[i].get(n, 0) <= .0005: mesh.vertex_groups[n].remove([i])
-        for n, w in W[i].items():
-            if w > .0005: (mesh.vertex_groups.get(n) or mesh.vertex_groups.new(name=n)).add([i], w, 'REPLACE')
 
 
 def _trunk_keeps_its_skin(mesh, rig, info, P):

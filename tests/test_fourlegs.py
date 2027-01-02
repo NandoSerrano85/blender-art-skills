@@ -564,4 +564,142 @@ def _():
     finally: four.SHORT = was
 
 
+# ------------------------------------------------------------------ what the second review found
+def said(fn):
+    """What a call prints."""
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): fn()
+    return out.getvalue()
+
+
+@case('a tail that hangs down by the hips stays as given, one given from its tip is turned and printed; a renamed tail bone is no change by hand')
+def _():
+    body, points = A.cow(); short = [(0, 1.00, 1.36), (0, 1.08, 1.2), (0, 1.02, 1.1)]
+    for given, turned in ((short, False), (short[::-1], True)):
+        out = said(lambda: four.fit(body, points={'tail': given}, name=f'cow{int(turned)}')); rig = bpy.data.objects[f'cow{int(turned)}']
+        expect((rig.data.bones['tail.1'].head_local - Vector(short[0])).length < 1e-4, f'tail.1 starts at {rig.data.bones["tail.1"].head_local}'); expect(('other way round' in out) == turned, out)
+    body, rig = made(); four.gait(rig, 'walk'); rig.data.bones['tail.1'].name = 'dock'; four.gait(rig, 'walk')
+    reset_scene(); body, points = dog(); four.fit(body, points={'tail': points['tail'], 'spine': body['joints']['spine'], 'neck': body['joints']['neck']}, quiet=True)      # lowpoly's rows as the mesh keeps them
+
+
+@case('the skin is read as posed: a foot pulled under the floor is named, also with a subdivision modifier, which is put back; edit mode is refused')
+def _():
+    body, rig = made(horse, fps=30); four.gait(rig, 'walk'); g = body.vertex_groups['front_hoof.L']; arm = body.vertex_groups['forearm.L']
+    for v in body.data.vertices:
+        if any(x.group == g.index and x.weight > .9 for x in v.groups): g.add([v.index], .3, 'REPLACE'); arm.add([v.index], .7, 'REPLACE')
+    plain = four.notes(rig, mesh=body, quiet=True); expect(plain, 'the skin creeps and nothing is said')
+    expect(not four.notes(rig, quiet=True), 'the bones alone show it: this case proves nothing')
+    mod = body.modifiers.new('s', 'SUBSURF'); again = four.notes(rig, mesh=body, quiet=True)
+    expect(sorted(map(str, again)) == sorted(map(str, plain)), f'with a subdivision: {again}, without: {plain}'); expect(mod.show_viewport, 'the modifier was left off')
+    bpy.context.view_layer.objects.active = body; bpy.ops.object.mode_set(mode='EDIT')
+    try: four.notes(rig, mesh=body, quiet=True); raise AssertionError('read a mesh in edit mode')
+    except ValueError as e: expect('edit mode' in str(e), f'{e}')
+    finally: bpy.ops.object.mode_set(mode='OBJECT')
+
+
+@case('on dense bodies nothing is torn out from under the chest: the middle follows the trunk, and notes names it where it does not')
+def _():
+    for build, fps in ((lambda: A.greyhound(5), 24), (lambda: A.dense(A.deer(), 5), 24)):
+        reset_scene(); body, rig = made(build, fps=fps); got = four.gait(rig, 'walk'); info = four._info(rig, 't'); tall = info['tall']; B = rig.data.bones
+        rest = [v.co.copy() for v in body.data.vertices]; edges = [tuple(e.vertices) for e in body.data.edges]; long = [max((rest[a] - rest[b]).length, 1e-9) for a, b in edges]
+        elbow, knee = B['forearm.L'].head_local, B['shin.L'].head_local
+        mid = [i for i, p in enumerate(rest) if abs(p.x) < .4 * elbow.x and elbow.z < p.z < elbow.z + .4 * tall and elbow.y - .2 * tall < p.y < knee.y]
+        expect(len(mid) > 20, f'{len(mid)} points of the middle looked at'); worst, many, flap = 0.0, 0, 0.0
+        for f in range(1, got['frames'] + 1, 2):
+            bpy.context.scene.frame_set(f); P = posed(body); far = [(P[a] - P[b]).length / l for (a, b), l in zip(edges, long)]
+            worst = max(worst, max(far)); many = max(many, sum(r > 5 for r in far))
+            M = [rig.pose.bones[n].matrix @ B[n].matrix_local.inverted() for n in ('hips', 'spine', 'chest')]
+            flap = max([flap] + [min((P[i] - m @ rest[i]).length for m in M) for i in mid])
+        expect(worst < 7 and many < 12, f'edges grow up to {worst:.1f} times, {many} of them over 5'); expect(flap < .036 * tall, f'the middle stands {flap / tall * 55:.1f} cm out at hips of .55 m')
+        expect(not [x for x in four.notes(rig, mesh=body, quiet=True) if 'middle' in x], 'fourlegs.bind is faulted')
+        g = body.vertex_groups['forearm.L']; [g.add([i], .8, 'REPLACE') for i in mid]
+        expect(flagged(four.notes(rig, mesh=body, quiet=True), 'middle', 'follow'), 'skin under the chest on a leg is not named')
+
+
+@case('the stride comes from the body: a long one steps further and the rest of the way is printed, and no leg of a side cuts the other')
+def _():
+    for build, low, high in ((A.cow, 1.45, 1.7), (A.dachshund, 1.6, 1.71), (horse, 1.1, 1.12), (A.giraffe, .89, .91)):
+        reset_scene(); body, rig = made(build); tall = four._info(rig, 't')['tall']; got = {}
+        out = said(lambda: got.update(four.gait(rig, 'walk'))); between(got['stride'] / tall, low, high, f'{build.__name__}: stride in hip heights')
+        if build in (A.dachshund, A.giraffe): expect('print of the front foot' in out, f'{build.__name__}: {out!r}')
+    for build in (A.giraffe, A.elephant, A.deer):
+        reset_scene(); body, rig = made(build, fps=60); four.gait(rig, 'trot'); found = four.notes(rig, mesh=body, quiet=True); expect(not found, f'{build.__name__} trot: {found}')
+
+
+@case('the feet are the skin joined to them: a wide heel is rigid, and a trunk or muzzle on the floor is not a foot')
+def _():
+    body, points = A.elephant(); rig = four.fit(body, points=points, quiet=True); want = {p: c['toe'][1] for p, c in four._info(rig, 't')['legs'].items()}
+    reset_scene(); body, points = A.elephant(); n = len(body.data.vertices)
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(body.data); q = [bm.verts.new((x, y, z)) for x, y, z in ((.1, -1.9, .02), (.2, -1.9, .02), (.2, -1.7, .02), (.1, -1.7, .02))]; bm.faces.new(q); bm.to_mesh(body.data); bm.free(); body.data.update()
+    rig = four.fit(body, points=points, quiet=True)
+    for p, c in four._info(rig, 't')['legs'].items(): near(c['toe'][1], want[p], 1e-4, f'{p}: the front edge of the foot with something else on the floor')
+    reset_scene(); body, rig = made(A.bear); info = four._info(rig, 't'); tall = info['tall']; names = {g.index: g.name for g in body.vertex_groups}
+    for pair, c in info['legs'].items():
+        last = c['bones'][-1]; s = rig.data.bones[last].tail_local
+        heel = [v for v in body.data.vertices if v.co.z < info['floor'] + .02 * tall and abs(v.co.x - s.x) < .2 * tall and s.y < v.co.y < s.y + .3 * tall]
+        for v in heel: expect(any(names[g.group] == last and g.weight > .99 for g in v.groups), f'{pair}: a point {v.co.y - s.y:.2f} behind the sole is not rigid on the foot')
+
+
+@case('a loop that breaks on any keyed bone is named, a leg too short to fold is said, a part frame is kept, a shorter cycle keeps no old keys')
+def _():
+    for bone in ('tail.3', 'shoulder.L'):
+        body, rig, got, end = keyed(); turn(rig, bone, [end], 10); n = four.notes(rig, quiet=True); expect(flagged(n, 'does not close', bone), f'{bone}: {n}')
+    reset_scene(); body, points = A.bear(); J = {k: dict(v) if hasattr(v, 'keys') else list(v) for k, v in body['joints'].items()}
+    for side in 'LR':
+        leg = J[f'hind.{side}'] = dict(J[f'hind.{side}']); knee, ankle = Vector(leg['knee']), Vector(leg['ankle']); leg['knee'] = tuple(ankle.lerp(knee, .08) + Vector((0, -.01, 0)))
+    body['joints'] = J; rig = four.fit(body, points=points, quiet=True); out = said(lambda: four.gait(rig, 'walk')); expect('cannot fold so far' in out, f'{out!r}')
+    reset_scene(); body, rig = made(); bpy.context.scene.frame_set(7, subframe=.25); four.gait(rig, 'walk'); near(bpy.context.scene.frame_float if hasattr(bpy.context.scene, 'frame_float') else bpy.context.scene.frame_current_final, 7.25, 1e-3, 'the scene after gait')
+    reset_scene(); body, rig = made(horse, fps=60); long = four.gait(rig, 'walk'); bpy.context.scene.render.fps = 24; short = four.gait(rig, 'walk')
+    near(bpy.data.actions['walk'].frame_range[1], short['start'] + short['frames'], 0, f'the last key after {long["frames"]} frames were made again as {short["frames"]}')
+
+
+@case('house values hold: sway goes with the legs, the back bends that way round, the tail bones follow one another, a hanging joint head is .55 along')
+def _():
+    reset_scene(); body, rig = made(horse, fps=60); got = four.gait(rig, 'walk'); n = got['frames']; sx, bend, t1, t3 = [], [], [], []
+    for f in range(1, n + 1):
+        bpy.context.scene.frame_set(f); B = rig.pose.bones
+        sx.append(tail_(rig, 'chest').x)
+        h, c = (B[x].matrix.to_quaternion() @ rig.data.bones[x].matrix_local.to_quaternion().inverted() for x in ('hips', 'chest'))
+        bend.append(math.degrees(h.to_euler().x - c.to_euler().x))
+        t1.append(tail_(rig, 'tail.1').x - head(rig, 'tail.1').x); t3.append(tail_(rig, 'tail.3').x - head(rig, 'tail.3').x)
+    i = int(round((.75 - (1 - got['duty']) / 2) * n)) % n          # the middle of the swing of the right front leg: the shoulders are to the left
+    expect(sx[i] > .005, f'the shoulders are at x={sx[i]:.3f} as the right front foot swings')
+    j = int(round((.5 - (1 - got['duty']) / 2 + .25) * n)) % n; expect(bend[j] > 1, f'the back bends {bend[j]:.1f} degrees a quarter after the middle of the right hind swing')
+    peak = lambda v: v.index(max(v)) / n; between((peak(t3) - peak(t1)) % 1, .08, .25, 'how long after the first tail bone the third swings, in cycles')
+    S, J, nose = rig.data.bones['neck'].head_local, rig.data.bones['head'].head_local, rig.data.bones['head'].tail_local
+    between((J - S).length / ((J - S).length + (nose - J).length), .4, .7, 'where the head begins along the neck')
+
+
+@case('the checks keep their limits: a break of 10 degrees, 3 cm of slide on a giraffe, a mean passed by half a deviation is a note, an open carpus past two')
+def _():
+    body, rig, got, end = keyed(); turn(rig, 'head', [end], 10); n = four.notes(rig, quiet=True); expect(flagged(n, 'does not close'), f'10 degrees: {n}')
+    body, rig, got, end = keyed(A.giraffe, fps=30); S = film(body, rig, got); i = landing(stands(S, 'hind.L', height(rig))); span = int(got['duty'] * got['frames'])
+    for k in range(span): slide_hips(rig, [got['start'] + (i + k) % got['frames']], (0, .06 * k / span, 0))
+    n = four.notes(rig, mesh=body, quiet=True); expect(flagged(n, 'slides'), f'6 cm on a giraffe: {n}')
+    for joint, bone, at, severity in (('elbow', 'forearm.L', 188, 'note'), ('wrist', 'forefoot.L', 240, 'must fix')):
+        body, rig, got, end = keyed(); bpy.context.scene.frame_set(1); now = four.angles(rig)[joint, '.L']
+        turn(rig, bone, [1], at - now); bpy.context.scene.frame_set(1); a = four.angles(rig)[joint, '.L']
+        if abs(a - at) > 3: turn(rig, bone, [1], -2 * (at - now)); bpy.context.scene.frame_set(1); a = four.angles(rig)[joint, '.L']
+        near(a, at, 4, f'the {joint} as posed'); found = [x for x in joints.check(rig, 1, 1, quiet=True) if f'{joint} on the left' in x]
+        expect(found and found[0].severity == severity, f'{joint} at {a:.0f}: {found}')
+
+
+@case('skin taken off the other side goes to the same bone on its own; a leg left out, a giant in millimetres and the legs that cannot reach are said')
+def _():
+    body, rig = made(horse); g = body.vertex_groups['front_hoof.R']; v = next(v for v in body.data.vertices if v.co.x > .1 and v.co.z < .05)
+    for x in list(v.groups): body.vertex_groups[x.group].remove([v.index])
+    g.add([v.index], 1, 'REPLACE'); four._own_side(body, rig, four._info(rig, 't'), [v.co.copy() for v in body.data.vertices])
+    names = {x.index: x.name for x in body.vertex_groups}; on = {names[x.group]: x.weight for x in v.groups}; near(on.get('front_hoof.L', 0), 1, 1e-4, f'its weights {on}')
+    body, points = dog(); J = {k: dict(v) if hasattr(v, 'keys') else list(v) for k, v in body['joints'].items()}; J.pop('front.R'); J.update(points)
+    out = said(lambda: four.fit(points=J)); expect('mirrored' in out and 'front.R' in out, out)
+    body, points = dog(); J = {k: ({n: [1000 * c for c in p] for n, p in v.items()} if hasattr(v, 'keys') else list(v)) for k, v in body['joints'].items()}
+    for k in ('spine', 'neck'): J[k] = {n: [1000 * c for c in p] for n, p in dict(body['joints'][k]).items()}
+    J['tail'] = [[1000 * c for c in p] for p in points['tail']]; out = said(lambda: four.fit(points=J)); expect('millimetres' in out, out)
+    reset_scene(); body, rig = made()
+    try: four.gait(rig, 'walk', stride=1.0); raise AssertionError('keyed legs that cannot reach')
+    except ValueError as e: expect('front legs cannot reach' in str(e), f'{e}')
+
+
 if __name__ == '__main__': main()
