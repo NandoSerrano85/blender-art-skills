@@ -6,8 +6,7 @@ extends RefCounted
 static func build(path: String, sun: DirectionalLight3D = null) -> Node3D:
 	var stem := path.trim_suffix(".glb")
 	var data = JSON.parse_string(FileAccess.get_file_as_string(stem + ".meadow.json"))
-	var here: String = (load("res://meadow.gd") as Script).resource_path.get_base_dir()
-	var shader: Shader = load(here.path_join("meadow.gdshader"))
+	var shader: Shader = preload("meadow.gdshader")
 	var root := Node3D.new()
 	if data.get("glb") != null:
 		var scene: Node = (load(path) as PackedScene).instantiate()

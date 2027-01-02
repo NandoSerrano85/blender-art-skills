@@ -146,15 +146,16 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         return m
     n = Nodes(m.name); attr = lambda a: n.add('Attribute', attribute_name=a).outputs['Fac']; brush = lambda s, turn, lo=.44, hi=.56, co=None: n.ramp(n.noise(1, 1.5, co=n.scaled(s, s * .3, s, co=n.scaled(rot=(0, 0, turn), **({} if co is None else {'co': co})))), lo, hi)      # turned first, then stretched: a Mapping node on its own stretches first
     off = lambda v, k: n.math('MULTIPLY', n.math('SUBTRACT', v, .5), k)
+    clusters = lambda: n.mix(attr('tint'), c[0], c[1])       # one colour to a cluster of leaves, between the two greens
     if kind == 'leaf' and unlit:
-        out = n.add('Emission', {'Color': n.mix(attr('tint'), c[0], c[1])}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface']); m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
+        out = n.add('Emission', {'Color': clusters()}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface']); m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
     if kind == 'leaf':                                      # lit by where the sun stands and by the ball a cluster sits on, never by the shadow of the leaf beside it
         way = n.add('CombineXYZ')
         for i in range(3):
             d = way.inputs[i].driver_add('default_value').driver; d.type, d.expression = 'SCRIPTED', 'v'; v = d.variables.new(); v.name, v.type = 'v', 'SINGLE_PROP'; v.targets[0].id, v.targets[0].data_path = lamp, f'matrix_world[2][{i}]'
         unit_way = n.add('VectorMath', {0: way.outputs[0]}, operation='NORMALIZE').outputs['Vector']; facing = n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: unit_way}, operation='DOT_PRODUCT').outputs['Value']; l = n.math('ADD', facing, off(attr('open'), 1.1))
         half, full = n.ramp(l, -.32, .16), n.ramp(l, .22, .78); between = _hex([.42 * a + .58 * b for a, b in zip(lin(shade), lin(sun))]); deep = _hex([.8 * a for a in lin(shade)])
-        paint = n.mix(n.math('MULTIPLY', full, .8), n.mix(attr('tint'), c[0], c[1]), c[2]); col = n.mix(1.0, paint, n.mix(half, deep, n.mix(full, between, sun)), 'MULTIPLY')
+        paint = n.mix(n.math('MULTIPLY', full, .8), clusters(), c[2]); col = n.mix(1.0, paint, n.mix(half, deep, n.mix(full, between, sun)), 'MULTIPLY')
         out = n.add('Emission', {'Color': col}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface']); m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
     if kind == 'turf':
         soil = n.math('ADD', n.math('ADD', attr('soil'), off(n.noise(2.3, 4), .22)), off(n.noise(8, 2), .12)); path = n.ramp(soil, .47, .53)      # the border is torn at two sizes, and leaves islands

@@ -13,7 +13,7 @@ import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'nature_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import finding
-import land
+import land, drawn
 import tree as tree_
 from finding import must, should, note
 
@@ -217,6 +217,19 @@ def budget(objects=None, faces=None, quiet=False):
     if faces and real > faces: out.append(must(f'{real:,} faces with every leaf real, over the limit of {faces:,}', 'grow with a smaller detail (.1 has a tenth of the leaves, each larger), or drawn.crown'))
     elif not faces and real > 3e7: out.append(note(f'{real / 1e6:.0f} million faces if the leaves were made real; {held:,} are in memory', 'fine for a render here, not for an export'))
     return finding.done(out, '', 'nature_check.budget', quiet, f'{len(objs)} plants: {held:,} faces in memory, {real:,} with every leaf real')
+
+
+def level(tree, wanted=None, quiet=False):
+    """A drawn tree (drawn.foliage) at the level it is meant for: within the triangle budget of drawn.LEVELS, wood and crown together.
+    wanted: 'near', 'middle' or 'far'; None takes the level the tree says it is."""
+    o = _wood(tree); lv = _leaves(tree); out = []; says = o.get('level')
+    if says is None or lv is None: raise ValueError(f'{o.name} is no tree from drawn.foliage')
+    wanted = wanted or says
+    if wanted not in drawn.LEVELS: raise ValueError(f'wanted={wanted!r}: one of {", ".join(drawn.LEVELS)}')
+    have = sum(len(p.vertices) - 2 for x in (o, lv) for p in x.data.polygons); most = drawn.LEVELS[wanted]
+    if most and have > most: out.append(must(f'{have:,} triangles in a {wanted} tree, over its budget of {most:,}', f"grow it again and call drawn.foliage(t, material, level='{wanted}')"))
+    elif says != wanted: out.append(should(f'this tree was made at level {says!r} and is used as {wanted!r}', f"grow it again and call drawn.foliage(t, material, level='{wanted}')"))
+    return finding.done(out, o.name, 'nature_check.level', quiet, f'{o.name}: {have:,} triangles, a {wanted} tree')
 
 
 def packing(points, quiet=False):

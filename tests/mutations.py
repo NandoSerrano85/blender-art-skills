@@ -3840,7 +3840,7 @@ FIXES = [
      'for d in m.node_tree.animation_data.drivers: d.driver.variables[0].targets[0].id = lamp', 'pass',
      'test_nature', 'each sun has a leaf'),
     ('stone and turf paint add no lamp', [N + 'land.py'],
-     "if kind == 'leaf' else None           #", 'if True else None           #',
+     "if kind == 'leaf' and not unlit else None           #", 'if not unlit else None           #',
      'test_nature', 'each sun has a leaf'),
     ('damp earth is darker', [N + 'land.py'],
      "n.ramp(n.math('ADD', attr('damp'), off(n.noise(1.3, 3), .6)), .42, .72), .6)", "n.ramp(n.math('ADD', attr('damp'), off(n.noise(1.3, 3), .6)), .42, .72), 0.0)",

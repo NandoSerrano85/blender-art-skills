@@ -121,10 +121,8 @@ def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, 
     if level != 'near': return _coarse(t, material, level, C, R, big, mid, S, seed, name or f'{t.wood.name} foliage')
     kit = parts.Kit(); normals, opens, tints, of = [], [], [], []; V0, F0 = parts.ball(2)
     for i, (c, r) in enumerate(zip(C, R)): v = V0 * r * (.56 if full else .74) + c; kit.add(v, F0); normals.append(unit(unit(v - c) * .6 + unit(v - mid) * .4)); opens.append(np.full(len(v), -.5)); tints.append(np.zeros(len(v))); of.append(np.full(len(v), i))      # a dark inside, so that no sky shows through a gap
-    share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0; others = np.ones(len(C), bool)
-    def shade(at, i):                                       # every leaf is shaded as its place on the ball, and darker in the folds between two balls
-        own = unit((at - C[i]) / R[i] ** 2); others[:] = True; others[i] = False; gap = np.sqrt((((at[:, None] - C[None, others]) / R[None, others]) ** 2).sum(2)).min(1) if others.any() else np.full(len(at), 9.0)
-        return unit(own * .55 + unit(at - mid) * .45), np.clip(.5 + .5 * own[:, 2], 0, 1) * (.3 + .7 * np.clip((gap - .8) / .55, 0, 1))
+    share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0
+    shade = _shader(C, R, mid)
     onto = lambda at, i, far: C[i] + R[i] * unit((at - C[i]) / R[i]) * far      # back onto the ball: a sprig laid straight would leave its curve, and its ends would hang in the air
     for _ in range(int(cards)):
         i = rng.choice(len(C), p=share); d = unit(rng.normal(size=3)); p = C[i] + R[i] * d; inside = (((p - C) / R) ** 2).sum(1) < .9; inside[i] = False
@@ -151,6 +149,16 @@ def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, 
     return _marked(_finish(t, kit, normals, name or f'{t.wood.name} foliage', material, made * leaves), opens, tints, of, 'near')
 
 
+def _shader(C, R, mid):
+    """-> shade(points, mass) of a crown of balls (centres C, radii R): every leaf is shaded as its place on its ball, and darker in the
+    folds between two balls. -> the normals and 'open'"""
+    others = np.ones(len(C), bool)
+    def shade(at, i):
+        own = unit((at - C[i]) / R[i] ** 2); others[:] = True; others[i] = False; gap = np.sqrt((((at[:, None] - C[None, others]) / R[None, others]) ** 2).sum(2)).min(1) if others.any() else np.full(len(at), 9.0)
+        return unit(own * .55 + unit(at - mid) * .45), np.clip(.5 + .5 * own[:, 2], 0, 1) * (.3 + .7 * np.clip((gap - .8) / .55, 0, 1))
+    return shade
+
+
 def _marked(o, opens, tints, of, level):
     """The attributes of a drawn crown: 'open' and 'tint' for the paint, 'mass' for an engine (which ball a leaf belongs to)."""
     for key, val in (('open', opens), ('tint', tints)): o.data.attributes.new(key, 'FLOAT', 'POINT').data.foreach_set('value', np.concatenate(val).astype(np.float32))
@@ -172,10 +180,7 @@ def _lighter(t, most):
 def _coarse(t, material, level, C, R, big, mid, S, seed, name):
     """The middle and far crown on the masses of the near one, shaded by the same rule. Middle: a low ball inside each mass and large
     leaf cards over it, a card a rosette of five pointed leaves. Far: each mass one lumpy ball, which is all that a far tree shows."""
-    rng = np.random.default_rng((seed * 1009 + 17) % 2**63); kit = parts.Kit(); normals, opens, tints, of = [], [], [], []; others = np.ones(len(C), bool)
-    def shade(at, i):
-        own = unit((at - C[i]) / R[i] ** 2); others[:] = True; others[i] = False; gap = np.sqrt((((at[:, None] - C[None, others]) / R[None, others]) ** 2).sum(2)).min(1)
-        return unit(own * .55 + unit(at - mid) * .45), np.clip(.5 + .5 * own[:, 2], 0, 1) * (.3 + .7 * np.clip((gap - .8) / .55, 0, 1))
+    rng = np.random.default_rng((seed * 1009 + 17) % 2**63); kit = parts.Kit(); normals, opens, tints, of = [], [], [], []; shade = _shader(C, R, mid)
     def add(v, f, i, n, op, tint): kit.add(v, f); normals.append(n); opens.append(op); tints.append(np.full(len(v), tint)); of.append(np.full(len(v), i))
     for i, (c, r) in enumerate(zip(C, R)):
         if level == 'far':
@@ -185,8 +190,8 @@ def _coarse(t, material, level, C, R, big, mid, S, seed, name):
     if level == 'middle':
         share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0; tried = 0
         while made < CARDS and tried < CARDS * 8:
-            tried += 1; i = rng.choice(len(C), p=share); d = unit(rng.normal(size=3)); p = C[i] + R[i] * d; inside = (((p - C) / R) ** 2).sum(1) < .9; inside[i] = False
-            if inside.any(): continue
+            tried += 1; i = rng.choice(len(C), p=share); d = unit(rng.normal(size=3)); p = C[i] + R[i] * d; buried = (((p - C) / R) ** 2).sum(1) < .9; buried[i] = False
+            if buried.any(): continue
             nrm = unit(d / R[i]); a = unit(np.cross(nrm, rng.normal(size=3))); b = np.cross(nrm, a); made += 1; tint = rng.random(); far = rng.uniform(*OUT); q = 2 * math.pi * np.arange(5) / 5 + rng.uniform(0, .5, 5)
             V, F = [], []
             for x in range(5):

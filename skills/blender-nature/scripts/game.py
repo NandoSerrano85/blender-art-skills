@@ -126,7 +126,7 @@ def _copy(o, made, plant=None, painted=None):
         if k in o: x[k] = o[k]
     slots = painted or {i: (r[0], r[1], r[4]) for i, m in enumerate(me.materials) if (r := recipe(m))}
     for i, m in enumerate(o.data.materials):
-        if i not in slots and m: made['left'].append(f'{o.name}: {m.name}')
+        if i not in slots and m: made['left'].append((o.name, m.name))
     if not slots: return x
     sun = next((recipe(m) for m in o.data.materials if recipe(m)), None)
     if sun and (sun[2], sun[3]) != (land.SUN, land.SHADE): made['tints'].add((sun[2], sun[3]))
@@ -288,7 +288,7 @@ def export(path, objects=None, pixels=None, far=GRASS_FAR):
             'levels': {f'{a}>{b}': d for (a, b), d in drawn.SWAP.items()}, 'grass': grass}
     with open(stem + '.meadow.json', 'w', encoding='utf-8') as f: json.dump(data, f, indent=1)
     files.append(stem + '.meadow.json')
-    if made['left']: notes.append(should(f'not painted by land.painted, so written as they are: {", ".join(made["left"][:5])}', 'paint them with land.painted, or bake them with blender-textures'))
+    if made['left']: notes.append(should(f'not painted by land.painted, so written as they are: {", ".join(f"{a}: {b}" for a, b in made["left"][:5])}', 'paint them with land.painted, or bake them with blender-textures'))
     if made['tints']: notes.append(should(f'this picture has its own tints {sorted(made["tints"])}; the file says {land.SUN} and {land.SHADE}', 'keep one pair, or put yours into the meadow.json and the shader'))
     return {'files': files, 'notes': finding.done(notes, '', 'game.export', True), 'seconds': seconds}
 
