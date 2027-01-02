@@ -224,7 +224,8 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     (.6, .7, .4) is down one side and over the top, as a lamp behind and to the right. rim_from_angle=(full, gone): degrees between the
     surface and that direction; the rim is full up to the first and gone at the second. rim_width=1.1 drops the edge and paints all that
     faces that way. rim_width is an angle, not a distance: on a flat part of cloth the rim widens into a patch and on a round arm it
-    is a hairline; where a flaring hem gets a blot, give that garment its own material with a smaller one. In the world it stays put when the camera moves, and when the figure turns; to fix it to the camera or to a figure, give
+    is a hairline; where a flaring hem gets a blot, give that garment its own material with a smaller one. In the world the rim stays
+    put when the camera moves, and when the figure turns; to fix it to the camera or to a figure, give
     the name of an empty made by light(direction, name=...) and parent that."""
     if normal_mask is not None and normal_map is None: raise ValueError('normal_mask without normal_map: there is nothing for it to hold back')
     bumps = _normal_picture(normal_map) if normal_map is not None else None
@@ -375,26 +376,60 @@ def _clamp(value):
 GAP = 'ink gap'                                             # the vertex group that holds what clamp= leaves of the width at every point
 
 
-def _gapped(obj, width, clamp, group):
+def _sharers(obj):
+    """The other objects of the scene on the same mesh."""
+    return [o for o in bpy.context.scene.objects if o != obj and o.data == obj.data] if obj.data.users > 1 else []
+
+
+def _stack(o): return [(m.type, m.show_viewport) for m in o.modifiers if m.name != 'ink'], [round(abs(x), 6) for x in o.matrix_world.to_scale()]
+
+
+def _gapped(obj, width, clamp, group, d=None, joined=None):
     """The group that a line with clamp= is grown by: the share of the width that the room in front of each point leaves, times the
-    share of `group` when one is given. Without clamp, `group` itself, and what an earlier clamp wrote is removed."""
-    old = obj.vertex_groups.get(GAP) if obj.type == 'MESH' else None
-    if group == GAP: group = None
-    if old: obj.vertex_groups.remove(old)
-    if not clamp: return group
-    if obj.type != 'MESH': raise ValueError(f'{obj.name}: clamp= thins a line point by point, which takes a mesh; a {obj.type.lower()} takes an outline without it')
+    share of `group` when one is given. Without clamp, `group` itself, and what an earlier clamp wrote is removed, unless another
+    object on the same mesh still draws its line with it."""
     import cel_check
-    left = cel_check._room(obj, width, clamp); own = obj.vertex_groups.get(group) if group else None
+    mesh = obj.type == 'MESH'; old = obj.vertex_groups.get(GAP) if mesh else None
+    if not clamp:
+        others = _sharers(obj) if mesh else []
+        if mesh: cel_check._forget_pose(obj)
+        if old and not any(m.name == 'ink' and m.vertex_group == GAP for o in others for m in o.modifiers): obj.vertex_groups.remove(old)
+        return group
+    if not mesh: raise ValueError(f'{obj.name}: clamp= thins a line point by point, which takes a mesh; a {obj.type.lower()} takes an outline without it')
+    if old: obj.vertex_groups.remove(old)
+    others = _sharers(obj); bpy.context.view_layer.update()
+    odd = [o.name for o in others if _stack(o) != _stack(obj)]
+    if odd: raise ValueError(f'{obj.name}: {", ".join(odd[:4])} uses the same mesh at another scale or with other modifiers, and the clamp is kept on the mesh. Make the mesh its own first (obj.data = obj.data.copy())')
+    left, spared = cel_check._room(obj, width, clamp, d)
+    for o in others:                                        # one mesh, one set of weights: each point keeps the least share that any of them needs
+        more, also = cel_check._room(o, width, clamp, d); left = [min(a, b) for a, b in zip(left, more)]; spared |= also
+    said = []
+    if others: said.append(note(f'{obj.name} shares its mesh with {", ".join(o.name for o in others[:4])}: they were all measured, and each point keeps the thinnest line that any of them needs'))
+    if joined is not None: joined |= spared                 # several objects: said once, by ink()
+    elif spared: said.append(_left_joined(spared))
+    if said: finding.done(said, '', 'toon.ink')
+    own = obj.vertex_groups.get(group) if group else None
     if own: left = [x * next((g.weight for g in v.groups if g.group == own.index), 0.0) for x, v in zip(left, obj.data.vertices)]
     new = obj.vertex_groups.new(name=GAP)
     for i, x in enumerate(left): new.add([i], x, 'REPLACE')
     return GAP
 
 
-def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0):
+def _left_joined(spared):
+    names = sorted({x for pair in spared for x in pair})
+    return note(f'the clamp left alone what lies between joined pieces of one material ({", ".join(names[:6])}{f" and {len(names) - 6} more" if len(names) > 6 else ""}): there the line keeps its width',
+                'Where that is a real gap (fingers made apart), give a piece its own material, or thin it with a vertex group')
+
+
+def _edit_mode(obj):
+    if getattr(obj, 'mode', 'OBJECT') == 'EDIT': raise ValueError(f'{obj.name}: leave edit mode first (bpy.ops.object.mode_set(mode="OBJECT")); a mesh in edit mode cannot be measured or outlined')
+
+
+def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=None):
     """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
     group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
-    For a line of the same thickness on screen at any distance, take width from px().
+    For a line of the same thickness on screen at any distance, take width from px(). obj may be a list of objects: with clamp= the
+    scene is then measured once for all of them, which is many times faster than one call for each.
     clamp: the share of a gap that the line may take, 0 off, about .45 usual. From each point the free distance along its normal, to the
     nearest surface that faces it and is not its own neighbourhood, is measured on the meshes as drawn (all visible ones, so a collar
     knows the neck); the line there is at most clamp times that. Elsewhere it keeps the width. It is measured once, as the scene stands,
@@ -403,6 +438,18 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0):
     to; cel_check.check says when the shape is not the one measured. The width lives on the points of the stored mesh: a coarse one
     (a plain box) can only thin whole sides. Two lines meet in a gap: each takes its share, so keep it under .5."""
     clamp = _clamp(clamp)
+    if isinstance(obj, (list, tuple)) or isinstance(obj, bpy.types.bpy_prop_collection):
+        several = list(obj)
+        for o in several:                                   # old lines off first, then the scene is measured once for all of them
+            _edit_mode(o)
+            if o.modifiers.get('ink'): o.modifiers.remove(o.modifiers['ink'])
+            if o.type == 'MESH': _drop_shell(o)
+        import cel_check
+        d = cel_check._scene_for([o for o in several if o.type == 'MESH']) if clamp else None
+        joined = set(); out = [ink(o, width, color, group, taper, clamp, (d, joined)) for o in several]
+        if joined: finding.done([_left_joined(joined)], '', 'toon.ink')
+        return out
+    _edit_mode(obj)
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     mat = _ink_material(color)
     if mat.name not in obj.data.materials: obj.data.materials.append(mat)
@@ -414,7 +461,7 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0):
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)
     if obj.type == 'MESH': _drop_shell(obj)
-    group = _gapped(obj, width, clamp, group)
+    group = _gapped(obj, width, clamp, group, *(_scene or ()))
     m = obj.modifiers.new('ink', 'SOLIDIFY')
     m.thickness, m.offset, m.use_flip_normals, m.use_rim = -width, -1, True, False          # grown outward, inside out
     m.offset, m.thickness = 1, width
@@ -472,6 +519,7 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0
     Run mesh_check before this, not after: the shell doubles the point count and is inside out on purpose. Returns the number of faces added."""
     clamp = _clamp(clamp)
     if obj.type != 'MESH': raise ValueError(f'{obj.name}: ink_mesh needs a mesh')
+    _edit_mode(obj)
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)

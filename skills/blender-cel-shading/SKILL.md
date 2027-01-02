@@ -46,7 +46,7 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 | Even width on screen | `px(pixels, at)` | 2 to 4 px at 1080 lines; recompute if the camera travels |
 | Thinner toward a tip | `taper=(z0, z1)` or a vertex group | hair, fingers, cloth ends |
 | Folds, panel edges, colour borders | `creases(obj, width, angle, only=)` | real tapered strokes; use `only` to keep few |
-| Thinner only where there is no room | `ink(obj, width, clamp=0.45)` | under half of the gap in front of each point (fingers, collar), so a sliver stays between the two lines; full width elsewhere. Measured once as the model stands: do it in the tightest pose, or again for each pose |
+| Thinner only where there is no room | `ink(obj, width, clamp=0.45)` | under half of the gap in front of each point (fingers, collar), so a sliver stays between the two lines; full width elsewhere. Measured once as the model stands: do it in the tightest pose, or again for each pose. Pieces of one material that are joined keep their width, and `ink` says so. A gap is only seen to open where the camera looks into it; from other angles the picture hardly changes. Several objects: `ink([a, b, ...], width, clamp=0.45)` |
 | Lines wherever things cross | Freestyle or the Line Art modifier | slower, less control; good for buildings |
 
 Give an object its colour before its ink. Order: Mirror, Armature, Subdivision, thickness, ink last. The outline is grown by a modifier, so apply or bake heavy modifiers first. Turn it off on very thin things: a line on both sides of a blade of grass turns it black.

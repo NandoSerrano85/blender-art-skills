@@ -2,11 +2,12 @@
 aimed, Solidify's clamp thins an outline, cel_check says where a line is wider than the gap it sits in, and what leaves Blender is said
 truthfully. Without the new arguments nothing changes. The pictures need Eevee, which needs a graphics context (see run.py).
 """
-SECONDS = 120
+SECONDS = 180
 import contextlib, hashlib, io, json, math, os, struct
 from harness import case, expect, main, use, out, pixels, Skip
 use('blender-modeling', 'blender-cel-shading', 'blender-lighting-render', 'blender-character-modeling')
 import bpy
+from mathutils.bvhtree import BVHTree
 import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
@@ -370,7 +371,7 @@ def _():
     neck = b.lathe('neck', [(0, -.05)] + [(.04, z / 1000) for z in (-50, -20, -8, -4, 0, 4, 8, 20, 50)] + [(0, .05)], material=t.toon('skin', BASE), segments=48)
     collar = b.lathe('collar', [(.0415, -.01), (.05, -.01), (.05, .01), (.0415, .01), (.0415, -.01)], material=t.toon('cloth', BASE), segments=48)
     collar.location.x = .0018; bpy.context.view_layer.update()                   # through the neck on one side, 3.3 mm off it on the other
-    left = cc._room(neck, .006, .4); far = [x for x, v in zip(left, neck.data.vertices) if v.co.x > .039 and abs(v.co.z) < .006]
+    left = cc._room(neck, .006, .4)[0]; far = [x for x, v in zip(left, neck.data.vertices) if v.co.x > .039 and abs(v.co.z) < .006]
     expect(far and min(far) < .4, f'3.3 mm off a 6 mm line the neck keeps {min(far):.0%} of it')
 
 
@@ -388,7 +389,7 @@ def pair(gap, mats=('a', 'a'), names=('one', 'two')):
 def _():
     got = lined(pair(.002))
     expect(got['places'] and abs(got['places'][0]['gap'] - .002) < 3e-4 and abs(got['places'][0]['width'] - .004) < 3e-4 and got['places'][0]['grade'] == 'through', f'a 2 mm gap under a 4 mm line: {got["places"][:2]}')
-    expect(len(got['notes']) == 2, f'one note for each of the two objects, not {len(got["notes"])}')
+    said = [str(n) for n in got['notes'] if 'its outline' in str(n) or 'close the gap' in str(n)]; expect(len(said) == 2, f'one note for each of the two objects, not {said}')
     for gap in (.0045, .006, .0075):
         got = lined(pair(gap))['places']; expect(got and {p['grade'] for p in got} == {'closed'}, f'two 4 mm lines close a {gap * 1000} mm gap: {got[:2]}')
     expect(not lined(pair(.009))['places'], 'a 9 mm gap holds two 4 mm lines')
@@ -447,12 +448,25 @@ def _():
     got = lined([o]); expect('drop' in got['not_measured'] and any('drop' in str(n) for n in got['notes']), f'a metaball is not measured and is not named: {got["not_measured"]}')
 
 
-@case('cel_check.gaps sees into a large closed room only what shows, and one touch of two materials silences only the wedge')
+@case('a sky ball or a room round the scene hides nothing, a closed thing close round a gap does, and no camera is asked')
 def _():
-    objs = pair(.002); lid = b.box('lid', (1.0, 1.0, 1.0), at=(.026, 0, 0), material=t.toon('lid', BASE))
-    got = [p for p in lined(objs)['places'] if 'lid' not in (p['object'], p['other'])]; expect(not got, f'2 mm shut inside a closed box of 1 m shows to nobody: {got[:2]}')
-    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.scene.collection.objects.link(cam); cam.location = (.026, 0, .3); bpy.context.scene.camera = cam
-    bpy.context.view_layer.update(); got = [p for p in cc.gaps(quiet=True)['places'] if 'lid' not in (p['object'], p['other'])]; expect(got, 'with the camera inside the box the gap shows')
+    def boxed(side, camera=False):
+        objs = pair(.002); b.box('lid', (side,) * 3, at=(.026, 0, 0), material=t.toon('lid', BASE))
+        if camera:
+            cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.scene.collection.objects.link(cam); cam.location = (3, 0, 0); bpy.context.scene.camera = cam
+        t.ink(objs[0], .004, clamp=.4); bpy.context.view_layer.update()
+        low = float(reach(objs[0])[0].min()); t.ink(objs[1], .004); bpy.context.view_layer.update()
+        t.ink(objs[0], .004); bpy.context.view_layer.update()
+        got = cc.gaps(objs, quiet=True)
+        return low, [p for p in got['places'] if 'lid' not in (p['object'], p['other'])], [str(n) for n in got['notes']]
+    for camera in (False, True):
+        low, places, notes = boxed(1.0, camera); expect(low < .004 * .5 and places, f'in a room of 1 m, camera {camera}: the line keeps {low * 1000:.2g} mm, {len(places)} places')
+    low, places, notes = boxed(.12)
+    expect(abs(low - .004) < 2e-4 and not places and any('left out' in n for n in notes), f'shut in a small box: {low}, {places[:2]}, {notes}')
+
+
+@case('one touch of two materials silences only the wedge beside it, and one material is named')
+def _():
     def bars(mats):
         bpy.ops.wm.read_factory_settings(use_empty=True); m = [t.toon(x, BASE) for x in mats]
         a = b.box('a', (.5, .02, .02), material=m[0]); o = b.box('b', (.5, .02, .02), at=(0, .022, 0), material=m[1])
@@ -553,6 +567,190 @@ def _():
     expect(not any('UV maps' in str(n) for n in cc.check(quiet=True)), 'one UV map is no question')
     o.data.uv_layers.new(name='second'); o.data.uv_layers['second'].active_render = True
     expect(any('2 UV maps' in str(n) and '"second"' in str(n) for n in cc.check(quiet=True)), f'{[str(n) for n in cc.check(quiet=True)]}')
+
+
+# ------------------------------------------------------------------ the clamp: what it is measured from, and what it leaves alone
+def shares(o):
+    """The share of the width that the clamp left at every point of the stored mesh."""
+    g = o.vertex_groups['ink gap'].index
+    return np.array([next((x.weight for x in v.groups if x.group == g), 0.0) for v in o.data.vertices])
+
+
+def mesh_of(name, verts, faces, material=None):
+    me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces); me.update(); o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o); me.materials.append(material or t.toon(name, BASE)); return o
+
+
+def grid(name, x, y0, y1, away=False, material=None, n=10, z=.025):
+    """A flat sheet across X at x, from y0 to y1, facing -X (toward what stands at the origin) or away."""
+    P = [(x, y0 + (y1 - y0) * j / n, -z + 2 * z * k / n) for k in range(n + 1) for j in range(n + 1)]
+    F = [(k * (n + 1) + j, (k + 1) * (n + 1) + j, (k + 1) * (n + 1) + j + 1, k * (n + 1) + j + 1) for k in range(n) for j in range(n)]
+    return mesh_of(name, P, [f[::-1] for f in F] if away else F, material)
+
+
+def face(away=False, y0=-.025, y1=.025):
+    """A sheet at the origin that faces +X, and another 2 mm before it. Returns the shares of the first, by column along y."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    o = grid('near', 0, -.025, .025, away=True); grid('far', .002, y0, y1, away=away)
+    bpy.context.view_layer.update(); t.ink(o, .006, clamp=.4)
+    w = shares(o); y = np.array([round(v.co.y, 4) for v in o.data.vertices])
+    return o, {k: float(w[y == k].min()) for k in sorted(set(y))}
+
+
+@case('the clamp looks aslant too, eases into a thin place, and counts only what faces back')
+def _():
+    o, w = face(); expect(max(w.values()) < .2, f'1 mm of a 6 mm line across a 2 mm gap: {w}')
+    expect('ink_rest' not in o.data.attributes, 'a helper attribute stayed in the mesh')
+    o, w = face(y0=.0008); expect(w[0.0] < .55, f'0.8 mm aside of a sheet 2 mm off, a ray 30 degrees aslant meets it: the share is {w[0.0]:.2f}')
+    expect(w[-.005] < .99 and w[-.015] == 1.0, f'the line eases into the thin place and no further: {w[-.005]:.2f}, {w[-.015]:.2f}')
+    o, w = face(away=True); expect(min(w.values()) == 1.0, f'a sheet that turns its back is not what a gap is measured to: {w}')
+
+
+@case('the clamp leaves a point its own neighbourhood, and measures mirrored sides and an object hidden in the view')
+def _():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    a = math.radians(30)                                      # a groove of two faces, 60 degrees between them
+    rim = [(.02 * math.cos(s * a), y, .02 * math.sin(s * a)) for s in (1, -1) for y in (-.01, .01)]
+    o = mesh_of('groove', [(0, -.01, 0), (0, .01, 0), *rim], [(0, 1, 3, 2), (1, 0, 4, 5)])
+    bpy.context.view_layer.update(); t.ink(o, .02, clamp=.4); expect(shares(o).min() > .99, f'a point takes its own faces for a gap: {shares(o)}')
+    def mirrored(hide=False):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        o = ball('half', t.toon('a', BASE), half=True, radius=.025); ball('other', t.toon('a2', BASE), radius=.025, at=(-.052, 0, 0))
+        if hide: o.hide_set(True)
+        bpy.context.view_layer.update(); t.ink(o, .004, clamp=.4); return o
+    for hide in (False, True):
+        o = mirrored(hide); w = shares(o)
+        x = np.array([v.co.x for v in o.data.vertices])       # the stored half: its outermost points are the ones that mirror over to the neighbour
+        expect(w[x > .0245].max() < .35 and w[x < .005].min() > .9 and 'ink_rest' not in o.data.attributes, f'the neighbour is on the mirrored side only, object hidden {hide}: {w[x > .0245].max():.2f} where it faces, {w[x < .005].min():.2f} at the seam')
+
+
+@case('points at one place take one share: split edges, and a mesh that went out to a .glb and came back')
+def _():
+    o = neighbours(); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(o.data); bm.free()
+    t.ink(o, .004, clamp=.4); bpy.context.view_layer.update(); got, P = reach(o); facing = P[:, 0] > .0248
+    expect(got[facing].max() < .4 * .002 * 1.6, f'split at every edge, the line toward a 2 mm gap is still {got[facing].max() * 1000:.2f} mm somewhere')
+    if not hasattr(bpy.ops.export_scene, 'gltf'): return
+    o = neighbours(); other = bpy.data.objects['other']
+    for x in (o, other):
+        for p in x.data.polygons: p.use_smooth = False       # flat: the file holds a point for every face that meets at it
+    bpy.ops.export_scene.gltf(filepath=out('split.glb'), use_selection=False)
+    bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=out('split.glb'))
+    objs = [x for x in bpy.context.scene.objects if x.type == 'MESH']
+    for x in objs: x.data.materials.clear(); x.data.materials.append(t.toon('back', BASE))
+    before = len(objs[0].data.vertices); t.ink(objs, .004, clamp=.4); bpy.context.view_layer.update()
+    got = cc.gaps(quiet=True)['places']; expect(before > 2000 and not got, f'{before} points out of the file, {len(got)} places: {got[:2]}')
+
+
+@case('two objects on one mesh keep the thinnest line either needs; unlike ones are refused; a lost group is said')
+def _():
+    def shared():
+        o = neighbours(); free = bpy.data.objects.new('free', o.data); bpy.context.scene.collection.objects.link(free); free.location = (0, 1, 0)
+        bpy.context.view_layer.update(); return o, free
+    tight, free = shared(); t.ink(tight, .004, clamp=.4); low = shares(tight).min()
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): t.ink(free, .004, clamp=.4)
+    expect(abs(shares(tight).min() - low) < 1e-6 and 'shares its mesh' in said.getvalue(), f'the second call left {shares(tight).min():.2f} of {low:.2f}: {said.getvalue()}')
+    t.ink(free, .004); expect('ink gap' in tight.vertex_groups and tight.modifiers['ink'].vertex_group == 'ink gap', 'the line of one took the weights of the other away')
+    tight, free = shared(); free.scale = (2, 2, 2); refused(lambda: t.ink(free, .004, clamp=.4), 'same mesh', 'its own')
+    o = neighbours(); t.ink(o, .004, clamp=.4); o.vertex_groups.remove(o.vertex_groups['ink gap'])
+    expect(any('no longer has' in str(n) for n in cc.check(quiet=True)), 'a modifier that names a group that is gone is not said')
+
+
+@case('the clamp says which joined pieces it left, refuses edit mode, takes a list, and leaves nothing behind')
+def _():
+    def bars():
+        bpy.ops.wm.read_factory_settings(use_empty=True); m = t.toon('one', BASE)
+        a = b.box('a', (.5, .02, .02), material=m); o = b.box('b', (.5, .02, .02), at=(0, .022, 0), material=m)
+        for x in (a, o):
+            bm = bmesh.new(); bm.from_mesh(x.data); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=20, use_grid_fill=True); bm.to_mesh(x.data); bm.free()
+        for v in o.data.vertices:
+            if v.co.x < -.24 and v.co.y < 0: v.co.y -= .006
+        o.data.update(); bpy.context.view_layer.update(); return a, o
+    a, o = bars(); said = io.StringIO()
+    with contextlib.redirect_stdout(said): got = t.ink([a, o], .004, clamp=.4)
+    expect(len(got) == 2 and said.getvalue().count('joined pieces of one material') == 1, f'{said.getvalue()!r}')
+    together = [shares(x) for x in (a, o)]; a, o = bars()
+    with contextlib.redirect_stdout(io.StringIO()): t.ink(a, .004, clamp=.4); t.ink(o, .004, clamp=.4)
+    expect(all(np.abs(x - shares(y)).max() < 1e-6 for x, y in zip(together, (a, o))), 'a list and one by one differ')
+    o = neighbours(); t.ink(o, .004, clamp=.4); expect('.ink pose near' in bpy.data.texts and not o.keys(), f'{list(o.keys())}, {list(bpy.data.texts.keys())}')
+    t.ink(o, .004); expect('.ink pose near' not in bpy.data.texts, 'the record of the shape stayed after the clamp was taken off')
+    bpy.context.view_layer.objects.active = o; bpy.ops.object.mode_set(mode='EDIT')
+    refused(lambda: t.ink(o, .004, clamp=.4), 'edit mode'); refused(lambda: t.ink_mesh(o, .004, clamp=.4), 'edit mode')
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+@case('a shape measured is told apart at any scale, and by its number of points')
+def _():
+    def far(x):
+        return any('another shape' in str(n) for n in cc.check([x], quiet=True))
+    o = neighbours(); o.data.transform(Matrix.Scale(100, 4)); o.scale = (.01,) * 3; bpy.context.view_layer.update()
+    t.ink(o, .4, clamp=.4); expect(not far(o), 'just measured')
+    for v in o.data.vertices:
+        if v.co.x < 0: v.co.x -= 1.5                          # 15 mm in the world
+    o.data.update(); bpy.context.view_layer.update(); expect(far(o), 'in centimetres, a side pushed out 15 mm is not noticed')
+    o = neighbours(); t.ink(o, .004, clamp=.4); o.modifiers.new('sub', 'SUBSURF'); o.modifiers.move(len(o.modifiers) - 1, 0); bpy.context.view_layer.update()
+    expect(far(o), 'another number of points is another shape')
+
+
+@case('cel_check.gaps asks only about what it is asked, by the lines as they are drawn, and counts places by the width asked')
+def _():
+    objs = pair(.006)
+    for o in objs: t.ink(o, .004)
+    g = objs[1].vertex_groups.new(name='thin'); g.add(range(len(objs[1].data.vertices)), .1, 'REPLACE'); t.ink(objs[1], .004, group='thin'); bpy.context.view_layer.update()
+    got = cc.gaps([objs[0]], quiet=True)['places']; expect(not got, f'4 mm and 0.4 mm of line leave 6 mm open: {got[:2]}')
+    objs = pair(.002)
+    for o in objs: t.ink(o, .004)
+    bpy.context.view_layer.update(); got = cc.gaps([objs[0]], quiet=True)['places']; expect(got and {p['object'] for p in got} == {'one'}, f'{got[:3]}')
+    bpy.ops.wm.read_factory_settings(use_empty=True); m = t.toon('a', BASE)
+    o = grid('long', 0, -.2, .2, away=True, n=80, material=m); grid('across', .002, -.2, .2, n=80, material=t.toon('b', BASE))
+    count = []
+    for share in (1.0, .6):
+        g = o.vertex_groups.get('g') or o.vertex_groups.new(name='g'); g.add(range(len(o.data.vertices)), share, 'REPLACE'); t.ink(o, .01, group='g'); bpy.context.view_layer.update()
+        count.append(len(cc.gaps([o], quiet=True)['places']))
+    expect(count[0] == count[1] and count[0] > 3, f'places at the full line and at a thinner one: {count}')
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    o = b.box('wide', (.05, .05, .05), material=t.toon('a', BASE)); o.data.transform(Matrix.Scale(.125, 4, (1, 0, 0))); o.scale = (8, 1, 1)
+    b.box('other', (.05, .05, .05), at=(.052, 0, 0), material=t.toon('a', BASE)); bpy.context.view_layer.update(); t.ink(o, .001); bpy.context.view_layer.update()
+    got = cc.gaps(quiet=True)['places']; expect(got, 'a line 8 mm wide along X from an uneven scale, 2 mm from its neighbour')
+
+
+@case('what the eye hides is named, a floor changes nothing, and nothing is seen up an opening from below')
+def _():
+    objs = pair(.002); t.ink(objs[0], .004); bpy.context.view_layer.update(); objs[1].hide_set(True)
+    got = cc.gaps(quiet=True); expect('two' in got['not_measured'] and any('hidden in the view' in str(n) for n in got['notes']), f'{got["not_measured"]}')
+    def hem(floor):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        o = grid('leg', 0, -.02, .02, away=True); grid('cloth', .002, -.02, .02)
+        cloth = t.toon('wall', BASE)                          # walls round the two and a lid, open downward
+        for name, size, at in (('left', (.004, .08, .1), (-.03, 0, .01)), ('right', (.004, .08, .1), (.03, 0, .01)), ('front', (.06, .004, .1), (0, -.04, .01)),
+                               ('back', (.06, .004, .1), (0, .04, .01)), ('lid', (.07, .09, .004), (0, 0, .062))):
+            b.box(name, size, at=at, material=cloth)
+        if floor: b.box('floor', (3, 3, .01), at=(0, 0, -.06), material=t.toon('floor', BASE))
+        t.ink(o, .004); bpy.context.view_layer.update()
+        return len(cc.gaps([o], quiet=True)['places'])
+    a, b_ = hem(False), hem(True); expect(a == b_ == 0, f'places up the inside of an opening: {a} without a floor, {b_} with one')
+    def holed(angle):
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=5, radius=1.0); up = Vector((0, 0, 1)); side = up.orthogonal().normalized()
+        to = side * math.cos(math.radians(35)) + up * math.sin(math.radians(35))       # one of the rays that _open casts
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().angle(to) < math.radians(angle)], context='FACES')
+        tree = BVHTree.FromBMesh(bm); bm.free(); return cc._open(tree, Vector(), up, 10.0)
+    expect(not holed(8) and holed(45), f'a hole that one ray gets through does not make a point seen: {holed(8)}, {holed(45)}')
+
+
+@case('the look file gives an aim from an empty as none, and refuses a rim gate moved by hand beside a map', slow=True)
+def _():
+    import look
+    bpy.ops.wm.read_factory_settings(use_empty=True); t.light((-1, -1, 1))
+    m = t.toon('a', BASE, rim_from=t.light((1, 0, 0), name='aim').name); e, _ = look.read_toon(m)
+    expect(e['aimed_rim']['towards'] is None, f'{e["aimed_rim"]}')
+    m = t.toon('b', BASE, rim=.5, normal_map=tilted())
+    gate = next(n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeMapRange' and abs(n.inputs[1].default_value + .1) < 1e-5)
+    nodes = m.node_tree.nodes                                # the gate takes the tones' bent n.L, where the kit asks the plain normal
+    bent = next(n for n in nodes if getattr(n, 'operation', '') == 'DOT_PRODUCT' and n.inputs[0].links and n.inputs[0].links[0].from_node.bl_idname != 'ShaderNodeNewGeometry')
+    m.node_tree.links.new(bent.outputs['Value'], gate.inputs[0])
+    try: got = look.read_toon(m)[0]
+    except look._Unread: return
+    expect('rim' not in got, f'a rim gated by something else is written as the kit\'s rim: {got.get("rim")}')
 
 
 # ------------------------------------------------------------------ what leaves

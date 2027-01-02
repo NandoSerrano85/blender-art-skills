@@ -62,14 +62,17 @@ def _look(o, depsgraph):
 
 
 def _open(tree, p, n, reach):
-    """Can anything outside see this point? Rays fan out over the side the surface faces; one that meets nothing within `reach` gets out.
-    A point under clothes, or a sole on a floor, sends none out: a line there shows to nobody."""
-    a = n.orthogonal().normalized(); b = n.cross(a)
+    """Can this point be seen? Rays fan out over the side the surface faces; FREE of them must meet nothing within `reach`, not counting
+    those that go steeply down (so a floor under a figure changes nothing, and nothing is seen up a sleeve or a hem). A point under
+    clothes, or a sole on a floor, has none: a line there shows to nobody."""
+    a = n.orthogonal().normalized(); b = n.cross(a); free = 0
     for up in (8, 35, 65):
         c, s = math.cos(math.radians(up)), math.sin(math.radians(up))
         for k in range(12):
             d = (a * math.cos(k * math.pi / 6) + b * math.sin(k * math.pi / 6)) * c + n * s
-            if tree.ray_cast(p, d, reach)[0] is None: return True
+            if d.z >= LOW and tree.ray_cast(p, d, reach)[0] is None:
+                free += 1
+                if free >= FREE: return True
     return False
 
 
@@ -86,7 +89,9 @@ def _pieces(faces):
 
 MEASURED = ('MESH', 'CURVE', 'SURFACE', 'FONT')             # what evaluates to faces; a metaball or an instance is named as not measured
 JOIN = 3                                                    # line widths round the faces where two pieces cross that count as their join
-POSE = 'ink_pose'                                           # a few points of the shape that the gaps were measured on, to tell another pose
+POSE = '.ink pose '                                         # a text in the .blend for each clamped object: points of the shape that was measured. No exporter reads a text
+FREE = 3                                                    # rays that must get out before a point counts as one that can be seen
+LOW = -0.02                                                 # and none of them downward: up the inside of a hem is not where anything is looked at from, and a floor then changes nothing
 
 
 def _seen():
@@ -94,8 +99,13 @@ def _seen():
 
 
 def _unmeasured():
-    """What is drawn and this cannot measure."""
-    return sorted(o.name for o in bpy.context.scene.objects if not o.hide_render and o.visible_get() and (o.type == 'META' or o.instance_type != 'NONE'))
+    """What is drawn and this cannot measure: {name: why}."""
+    out = {}
+    for o in bpy.context.view_layer.objects:
+        if o.hide_render: continue
+        if o.type == 'META' or o.instance_type != 'NONE': out[o.name] = 'a metaball or an instance'
+        elif o.type in MEASURED and not o.visible_get(): out[o.name] = 'hidden in the view and still rendered'
+    return dict(sorted(out.items()))
 
 
 class _Drawn:
@@ -110,10 +120,18 @@ class _Drawn:
             base = len(co); co += P; self.first[o] = len(tris); tris += [tuple(base + i for i in f) for f in skin]; self.facing += faces; self.owner += [o] * len(skin)
             for f, k, w in zip(skin, _pieces(skin), worn): self.piece.append((o, k)); self.parts.setdefault((o, k), []).append(f); self.wears.setdefault((o, k), w)
         self.everything = BVHTree.FromPolygons(co, tris) if tris else None
-        low, high = (Vector(map(f, zip(*co))) for f in (min, max)) if co else (Vector(), Vector())
+        box = {o: tuple(Vector(map(f, zip(*look[0]))) for f in (min, max)) for o, look in self.looks.items() if look[0]}
+        span = lambda boxes: (Vector(map(min, zip(*(b[0] for b in boxes)))), Vector(map(max, zip(*(b[1] for b in boxes)))))
+        low, high = span(list(box.values())) if box else (Vector(), Vector())
         self.size = (high - low).length or 1.0
-        cam = bpy.context.scene.camera
-        self.eye = cam.matrix_world.translation.copy() if cam else None
+        around = set()                                      # a sky ball or a room holds everything else: it stands in nothing's way of being seen
+        for o, (lo, hi) in box.items():
+            rest = [b for x, b in box.items() if x != o]
+            if not rest: continue
+            a, b = span(rest)
+            if all(lo[i] <= a[i] and hi[i] >= b[i] for i in range(3)) and (hi - lo).length >= 2 * (b - a).length: around.add(o)
+        solid = [f for f, o in zip(tris, self.owner) if o not in around]
+        self.solid = BVHTree.FromPolygons(co, solid) if solid and around else self.everything
         self.trees, self.crossing, self.rooted, self.joins = {}, {}, {}, {}
 
     def cross(self, a, b):
@@ -160,12 +178,7 @@ class _Drawn:
             self.joins[a, b] = BVHTree.FromPolygons(co, faces)
         return any(self.joins[a, b].find_nearest(x, reach)[0] is not None for x in (p, q))
 
-    def visible(self, p, n):
-        """Can anything see this point: from outside the whole scene, or the camera where it stands inside (a room)?"""
-        if self.eye is not None:
-            way = self.eye - p; d = way.length
-            if d > 1e-9 and way.dot(n) > 0 and self.everything.ray_cast(p, way / d, d)[0] is None: return True
-        return _open(self.everything, p, n, self.size)
+    def visible(self, p, n): return _open(self.solid, p, n, self.size)
 
 
 def _skin_points(o, depsgraph):
@@ -176,15 +189,22 @@ def _skin_points(o, depsgraph):
 
 
 def _mark_pose(obj, points, width):
-    """Remember the shape that the gaps were measured on."""
+    """Remember the shape that the gaps were measured on. width: the line's, in the world."""
     step = max(1, len(points) // 200)
-    obj[POSE] = [float(len(points)), float(width)] + [c for p in points[::step] for c in p]
+    text = bpy.data.texts.get(POSE + obj.name) or bpy.data.texts.new(POSE + obj.name)
+    text.clear(); text.write(' '.join(f'{x:.7g}' for x in [len(points), width] + [c for p in points[::step] for c in p]))
+
+
+def _forget_pose(obj):
+    text = bpy.data.texts.get(POSE + obj.name)
+    if text: bpy.data.texts.remove(text)
 
 
 def _other_pose(o, depsgraph):
     """Was the stored gap measure (toon.ink clamp=) taken on another shape than the one drawn now: posed, shaped or scaled since."""
-    if POSE not in o or 'ink gap' not in o.vertex_groups: return False
-    kept = list(o[POSE]); count, width = int(kept[0]), kept[1]
+    text = bpy.data.texts.get(POSE + o.name)
+    if text is None or 'ink gap' not in o.vertex_groups: return False
+    kept = [float(x) for x in text.as_string().split()]; count, width = int(kept[0]), kept[1]
     points = _skin_points(o, depsgraph)
     if len(points) != count: return True
     step = max(1, count // 200)
@@ -200,19 +220,27 @@ REST = 'ink_rest'                                           # for a moment: wher
 LEAST = 0.06                                                # a line is never thinned to nothing: that reads as torn
 
 
-def _room(obj, width, share):
+def _scene_for(objs):
+    """What the clamp is measured against: everything visible, and `objs`."""
+    bpy.context.view_layer.update(); seen = _seen()
+    return _Drawn(seen + [o for o in objs if o not in seen])
+
+
+def _room(obj, width, share, d=None):
     """For toon.ink(clamp=): at every point of the stored mesh, the share of `width` that the line may keep so as to take no more than
-    `share` of the gap in front of it. The gap is measured from the points as drawn, along their normals and eight ways 30 degrees off them,
-    to the nearest surface of anything visible that faces back, past the point's own neighbourhood (its faces and those that share a point with
-    them), past the wedge beside a join and past joined pieces of one material, as gaps() does. Points that nothing can see are left alone. A point of the stored mesh takes the least of the
-    points drawn from it (both sides of a Mirror, both faces of a thickness)."""
+    `share` of the gap in front of it. The gap is measured from the points as drawn, along their normals and eight ways 30 degrees off
+    them, to the nearest surface of anything visible that faces back, past the point's own neighbourhood (its faces and those that share a
+    point with them), past the wedge beside a join and past joined pieces of one material, as gaps() does. Points that nothing can see
+    are left alone. A point of the stored mesh takes the least of the points drawn from it (both sides of a Mirror, both faces of a
+    thickness), and all points at one place take the same (a mesh out of a file is split at its seams). d: _scene_for, when measuring
+    several. Returns (the shares, {names of joined pieces that stand close enough to have mattered})."""
     from mathutils.kdtree import KDTree
     me = obj.data; old = me.attributes.get(REST)
     if old: me.attributes.remove(old)
     me.attributes.new(REST, 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [c for v in me.vertices for c in v.co])
     try:
-        bpy.context.view_layer.update(); objs = _seen()
-        d = _Drawn(objs if obj in objs else objs + [obj])
+        bpy.context.view_layer.update()
+        if d is None: d = _scene_for([obj])
         dg = bpy.context.evaluated_depsgraph_get()
         ev = obj.evaluated_get(dg); drawn = ev.to_mesh()
         a = drawn.attributes.get(REST)
@@ -220,17 +248,18 @@ def _room(obj, width, share):
         ev.to_mesh_clear()
     finally: me.attributes.remove(me.attributes[REST]); me.update()
     bpy.context.view_layer.update()
-    _mark_pose(obj, _skin_points(obj, bpy.context.evaluated_depsgraph_get()), width)
+    size = max(abs(x) for x in obj.matrix_world.to_scale()) or 1.0
+    _mark_pose(obj, _skin_points(obj, bpy.context.evaluated_depsgraph_get()), width * size)
+    spared = set()
     left = [1.0] * len(me.vertices)
     P, normals, skin = d.looks[obj][:3]
-    if not skin or not me.vertices: return left
+    if not skin or not me.vertices: return left, spared
     stored = KDTree(len(me.vertices))
     for v in me.vertices: stored.insert(v.co, v.index)
     stored.balance()
     on = {}
     for k, f in enumerate(skin):
         for i in f: on.setdefault(i, []).append(k)
-    size = max(abs(x) for x in obj.matrix_world.to_scale()) or 1.0
     line = width * size; far = line / share; eps = line * 1e-3; start = d.first[obj]
     for i, mine in on.items():
         f = skin[mine[0]]; p = P[i].lerp(sum((P[j] for j in f), Vector()) / len(f), 0.02); n = normals[i]
@@ -246,15 +275,26 @@ def _room(obj, width, share):
                 if hit[0] is None: break
                 k = hit[2]
                 a_, b_ = d.piece[start + mine[0]], d.piece[k]
-                if (d.owner[k] == obj and k - start in ring) or d.one_hairdo(a_, b_) or d.joined_at(a_, b_, p, hit[0], JOIN * line):
+                own = d.owner[k] == obj and k - start in ring
+                if not own and d.one_hairdo(a_, b_):
+                    if share * (gone + hit[3]) < line and d.facing[k].dot(way) <= -0.3: spared.add(tuple(sorted((obj.name, d.owner[k].name))))
+                    gone += hit[3] + eps; at = hit[0] + way * eps; continue
+                if own or d.joined_at(a_, b_, p, hit[0], JOIN * line):
                     gone += hit[3] + eps; at = hit[0] + way * eps; continue
                 gap = gone + hit[3]
-                j = stored.find(from_[i])[1]; held = max(LEAST, share * gap / line)
-                if held < left[j] and d.facing[k].dot(way) <= -0.3 and d.visible(p + n * min(eps, gap / 2), n): left[j] = held
+                held = max(LEAST, share * gap / line)
+                if d.facing[k].dot(way) <= -0.3:
+                    j = stored.find(from_[i])[1]
+                    if held < left[j] and d.visible(p + n * min(eps, gap / 2), n): left[j] = held
                 break
-    near = [[] for _ in me.vertices]
-    for e in me.edges: a_, b_ = e.vertices; near[a_].append(b_); near[b_].append(a_)
-    return [min(x, sum(left[j] for j in near[i]) / len(near[i])) if near[i] else x for i, x in enumerate(left)]     # no step in the line: ease into a thin place
+    place = [min(j for _, j, _ in stored.find_range(v.co, 1e-7 / size)) for v in me.vertices]    # points at one place are one: a mesh out of a file is split there
+    low, near = {}, {}
+    for i, x in enumerate(left): low[place[i]] = min(low.get(place[i], 1.0), x)
+    for e in me.edges:
+        a_, b_ = (place[i] for i in e.vertices); near.setdefault(a_, []).append(b_); near.setdefault(b_, []).append(a_)
+    eased = {k: min(x, sum(low[j] for j in near[k]) / len(near[k])) if k in near else x for k, x in low.items()}      # no step in the line: ease into a thin place
+    eased = [eased[k] for k in place]
+    return eased, spared
 
 
 def gaps(objs=None, quiet=False):
@@ -262,7 +302,8 @@ def gaps(objs=None, quiet=False):
     it sits in, so its shell passes through the surface across. 'closed': the line on this side and the line on the other meet, so no
     gap is left to see. Measured on what is drawn (meshes, curves, surfaces, text): from each point of an outlined object, along its
     normal, to the next surface that faces back (within 60 degrees of head on), and from the points of things without a line onto the
-    outlined ones. Left alone: points that nothing can see, from outside or from the camera; where two materials cross (a collar in a
+    outlined ones. Left alone: points that nothing can see (seeing up from steeply below does not count, and a
+    sky ball or a room round everything stands in no one's way); where two materials cross (a collar in a
     neck), the wedge within 3 line widths of the crossing faces; and, altogether, pieces of one material that cross or are joined
     through others of it (locks of hair in one cap, an ear in a head, fingers made apart that go into one palm): those are named in
     'joined' and not measured. It looks from the corners and middles of faces, so two large faces that overlap only in part can be
@@ -275,7 +316,10 @@ def gaps(objs=None, quiet=False):
     seen = _seen(); wanted = list(objs) if objs else seen
     asked = [o for o in wanted if o.type in MEASURED and (o.modifiers.get('ink') or o.get('ink_mesh'))]
     left = _unmeasured(); places, notes, joined = [], [], []
-    if left: notes.append(note(f'not measured: {", ".join(left[:6])} (a metaball or an instance)', 'Look at them in the picture, or make them real meshes'))
+    for why in sorted(set(left.values())):
+        names = [x for x, w in left.items() if w == why]
+        notes.append(note(f'not measured: {", ".join(names[:6])} ({why})', 'Look at them in the picture, or make them visible, real meshes'))
+    left = list(left)
     dg = bpy.context.evaluated_depsgraph_get()
     notes += [_another(o) for o in asked if o.type == 'MESH' and _other_pose(o, dg)]
     d = _Drawn(seen + asked) if asked else None
@@ -306,7 +350,7 @@ def gaps(objs=None, quiet=False):
             out = list(corners.values()) + [(sum((P[i] for i in f), Vector()) / len(f), n, (o, k)) for f, n, k in zip(skin, faces, kinds)]
             return out[::max(1, len(out) // SAMPLES)]
 
-        found, spared = {}, set()
+        found, spared, unseen, looked = {}, set(), 0, 0
         for o in looks:
             if not looks[o][2]: continue
             here = o in asked and o in shells
@@ -315,6 +359,7 @@ def gaps(objs=None, quiet=False):
             for p, n, mine in samples(o):
                 wide = line(o, p, n) if here else None
                 if here and wide is None: continue
+                looked += here
                 reach = (wide or 0) + widest; eps = widest * 1e-3
                 hit = everything.ray_cast(p + n * eps, n, reach)
                 if hit[0] is None or facing[hit[2]].dot(n) > -0.5: continue
@@ -328,13 +373,14 @@ def gaps(objs=None, quiet=False):
                     if other not in asked or over is None or gap >= over * 0.98: continue
                     grade, who, against, at, width, both = 'through', other, o, hit[0], over, over
                 if d.joined_at(mine, piece[hit[2]], p, hit[0], JOIN * width) and not d.one_hairdo(mine, piece[hit[2]]): continue
-                if not d.visible(p + n * min(eps, gap / 2), n): continue
+                if not d.visible(p + n * min(eps, gap / 2), n): unseen += 1; continue
                 if d.one_hairdo(mine, piece[hit[2]]): spared.add(tuple(sorted((who.name, against.name)))); continue
                 found.setdefault(who, []).append((grade != 'through', gap, width, at, against, grade, both))
         for o in asked:
             mine = []
             for _, gap, wide, p, other, grade, both in sorted(found.get(o, []), key=lambda f: f[:2]):
-                if all((p - x['at']).length > 4 * wide for x in mine): mine.append({'object': o.name, 'other': other.name, 'grade': grade, 'gap': gap, 'width': wide, 'at': p, 'both': both})
+                if all((p - x['at']).length > 4 * wide_of[o] for x in mine):   # by the line that was asked: a thinner one is not more places
+                    mine.append({'object': o.name, 'other': other.name, 'grade': grade, 'gap': gap, 'width': wide, 'at': p, 'both': both})
             if not mine: continue
             places += mine; w = mine[0]; more = f', and in {len(mine) - 1} more place{"s" if len(mine) > 2 else ""}' if len(mine) > 1 else ''
             to = 'itself' if w['other'] == o.name else w['other']; where = f'at ({", ".join(f"{x:.3f}" for x in w["at"])}){more}'
@@ -343,6 +389,8 @@ def gaps(objs=None, quiet=False):
                     f'{o.name}: its line and the one across close the gap to {to}, {w["both"] * 1000:.3g} mm of line in {w["gap"] * 1000:.2g} mm, {where}: the gap is solid ink')
             notes.append(should(said, 'toon.ink(obj, width, clamp=0.45) on both sides, a vertex group that thins the line there, or a wider gap', object=o.name))
         for x in places: x['at'] = tuple(x['at']); del x['both']
+        if unseen: notes.append(note(f'left out: {unseen} points where a line meets a surface that nothing outside can see, as under clothes or inside a closed thing', 'Nothing to do unless the clothes come off'))
+        if not looked: notes.append(note('nothing was measured: no point of the lines asked about was found', 'Check that the outlined objects are visible and have faces'))
         if spared:
             names = sorted({x for pair in spared for x in pair}); joined = sorted(spared)
             notes.append(note(f'not measured against each other, being pieces of one material that are joined (locks in a cap, an ear in a head): {", ".join(names[:6])}{f" and {len(names) - 6} more" if len(names) > 6 else ""}',
@@ -390,6 +438,7 @@ def check(objs=None, quiet=False, json=None, hero=None):
             if bare: notes.append(must(f'{o.name} has no UV map and {mapped[0]} reads a normal map: the picture cannot be placed, and its bends point anywhere', 'Unwrap the mesh (uv_bake.unwrap), or take the normal map off the material', object=o.name))
         if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(should(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps', 'Shade it smooth (by angle), then round_normals for faces and hair', object=o.name))
         ink = o.modifiers.get('ink'); asked = abs(ink.thickness) if ink else float(o.get('ink_mesh', 0) or 0)
+        if ink and ink.vertex_group and ink.vertex_group not in o.vertex_groups: notes.append(should(f'{o.name}: its outline names the vertex group "{ink.vertex_group}", which the mesh no longer has, so the line is at full width everywhere', 'Call toon.ink again', object=o.name))
         if not asked: continue
         s = o.matrix_world.to_scale(); big = max(abs(x) for x in s); small = min(abs(x) for x in s)
         if big / max(small, 1e-9) > 1.05: notes.append(should(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis', 'Apply the scale, then add the line', object=o.name))
