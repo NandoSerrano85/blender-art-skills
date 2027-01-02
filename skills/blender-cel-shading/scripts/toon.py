@@ -243,8 +243,8 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         worn = [o for o in bpy.data.objects if o.type == 'MESH' and any(s.material and s.material.name == name for s in o.material_slots)]
         bare = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and not o.data.uv_layers})
         if bare: raise ValueError(f'normal_map: {", ".join(bare[:4])} has no UV map, so the picture cannot be placed and its bends point anywhere. Unwrap it (uv_bake.unwrap)')
-        far = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and _far_outside(o.data)})
-        if far: raise ValueError(f'normal_map: the UV map of {", ".join(far[:4])} runs far outside 0 to 1 (a map in millimetres, as head.uv_mm writes?), so the picture would repeat many times over. Unwrap it (uv_bake.unwrap)')
+        outside = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and _far_outside(o.data)})
+        if outside: raise ValueError(f'normal_map: the UV map of {", ".join(outside[:4])} runs far outside 0 to 1 (a map in millimetres, as head.uv_mm writes?), so the picture would repeat many times over. Unwrap it (uv_bake.unwrap)')
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)
