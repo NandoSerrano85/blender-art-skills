@@ -2020,7 +2020,7 @@ FIXES = [
     ('hair that ends in a flat lid is said', [C + 'figure_check.py'], "if rise < HAIR_RISE:", "if rise < 0:", 'test_character', 'flat box'),
     ('hair with corners is said', [C + 'figure_check.py'], "if out['narrows'] > HAIR_NARROWS:", "if out['narrows'] > 9:", 'test_character', 'flat box'),
     ('check() looks at the outline of the hair', [C + 'figure_check.py'], "if len(heads) == 1 and locks: notes +=", "if False: notes +=", 'test_character', 'flat box'),
-    ('the crown of the hair rises', [C + 'figure.py'], "D = _Dome(head, lift, lift * (.55 + 1.1 * wild))", "D = _Dome(head, lift, 0.0)", 'test_character', 'flat box'),
+    ('the crown of the hair rises', [C + 'figure.py'], "D = _Dome(head, lift, lift * (.80 + .80 * wild))", "D = _Dome(head, lift, 0.0)", 'test_character', 'flat box'),
     ('hair in one piece', [C + 'figure_check.py'], "if locks < 5:", "if locks < 1:", 'test_character', 'hair in one piece'),
     ('clothes in the material of the skin', [C + 'figure_check.py'], "all(s.material in skins for s in o.material_slots)", "False", 'test_character', 'hair in one piece'),
     ('arms that hang in the rest pose', [C + 'figure_check.py'], "if r['arms'] > 60:", "if r['arms'] > 90:", 'test_character', 'rest pose is measured'),

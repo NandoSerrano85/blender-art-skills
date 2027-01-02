@@ -11,9 +11,9 @@ forward is plus. The kit at 7.5 heads.
 | height | kit before | kit after | Shino | Fumiriya |
 |---|---|---|---|---|
 | chest, 70 % | +0.3 | +1.8 | +2.6 | +1.6 |
-| mid thigh, 40 % | +1.4 | -0.1 | 0.0 | -0.2 |
-| knee, 31 % | +0.8 | -0.7 | -0.8 | -1.2 |
-| calf, 19 % | -0.9 | -2.4 | -2.7 | -2.2 |
+| mid thigh, 40 % | +1.4 | 0.0 | 0.0 | -0.2 |
+| knee, 31 % | +0.8 | -1.0 | -0.8 | -1.2 |
+| calf, 19 % | -0.9 | -2.3 | -2.7 | -2.2 |
 
 Sources for the adult: the line of gravity passes in front of the ankle by 47 to 58 mm and within a few mm of the hip joint
 (Frontiers in Physiology 2019, https://pmc.ncbi.nlm.nih.gov/articles/PMC6593307), and in front of or through the shoulder joint
@@ -28,13 +28,13 @@ Half width from the front, head heights. Measured on all hair objects of the kit
 
 | above the chin | kit before | kit after | Shino | Fumiriya |
 |---|---|---|---|---|
-| .6 | .488 | .506 | .488 | .541 |
-| .7 | .483 | .487 | .455 | .509 |
-| .8 | .454 | .446 | .418 | .479 |
-| .9 | .386 | .393 | .363 | .443 |
-| 1.0 | .221 | .298 | .299 | .368 |
-| 1.04 | .072 | .245 | .249 | .329 |
-| rise over the crown | .046 | .111 | .084 | .167 |
+| .6 | .488 | .512 | .488 | .541 |
+| .7 | .483 | .480 | .455 | .509 |
+| .8 | .454 | .439 | .418 | .479 |
+| .9 | .386 | .383 | .363 | .443 |
+| 1.0 | .221 | .277 | .299 | .368 |
+| 1.04 | .072 | .218 | .249 | .329 |
+| rise over the crown | .046 | .101 | .084 | .167 |
 
 The issue's table gave the kit .89 for the width at .9 over that at .7, measured on another head of hair; this measure gives .80 for
 the same code. So the flat lid shows in the rise more than in that ratio, and `figure_check.hair_outline` holds both: at most .90,
