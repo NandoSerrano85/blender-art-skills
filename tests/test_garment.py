@@ -314,7 +314,9 @@ def _():
     body, rig, shirt, legs = dressed('child', offset=.01)      # the same distance off the skin for both: they run through each other at the waist
     before = below(shirt, legs); expect(before > 10, f'only {before} points of the trousers stand through the shirt to begin with')
     rest = [v.co.copy() for v in legs.data.vertices]
+    hems = lambda: [(shirt.data.vertices[a].co - shirt.data.vertices[b].co).length for a, b in profile(shirt, 4)]; thick = hems()
     expect(g.wear_over(shirt, legs) > 0, 'nothing was moved')
+    off = max(abs(a - b) for a, b in zip(hems(), thick)); expect(off < 1e-6, f'the hem did not move as one band: its thickness changed by {off * 1000:.1f} mm')
     after = below(shirt, legs); expect(after <= before // 10, f'{after} points of the trousers still stand through, of {before}')
     expect(all((v.co - p).length < 1e-9 for v, p in zip(legs.data.vertices, rest)), 'the inner garment was moved')
 
@@ -532,7 +534,7 @@ def _():
     for c in list(body.mesh.users_collection): c.objects.unlink(body.mesh)
     own.objects.link(body.mesh)
     for what, call, word in (('a shirt to the knees', lambda: g.tshirt(body, length=.3), 'not a T-shirt'), ('no sleeve at all', lambda: g.tshirt(body, sleeve=0), 'not a sleeve'),
-                             ('trousers past the feet', lambda: g.trousers(body, length=1.2), 'length'), ('the mesh for the body', lambda: g.tshirt(body.mesh), 'figure.retopo'),
+                             ('trousers past the feet', lambda: g.trousers(body, length=1.2), 'short shorts'), ('the mesh for the body', lambda: g.tshirt(body.mesh), 'figure.retopo'),
                              ('a hem thicker than the gap', lambda: g.from_body(body, lambda p, s: p.z - 1, .005, thickness=.03), 'thickness')):
         try: call(); said = ''
         except Exception as e: said = f'{type(e).__name__}: {e}'
@@ -563,6 +565,13 @@ def _():
     shirt.data.update()
     said = [str(n) for n in g.clip_test(body, [legs, shirt], {'rest': {}}, quiet=True)['notes']]
     expect(any('stand through' in x or 'gone under' in x for x in said), f'trousers through the shirt: {[x[:70] for x in said]}')
+
+
+@case('what lies below a hem does not count as standing through it')
+def _():
+    body, rig, shirt, legs = dressed('chibi')                  # as grown: the strip turned under the hem of the shirt faces the trousers
+    said = [str(n) for n in g.clip_test(body, [legs, shirt], {'rest': {}}, quiet=True)['notes'] if 'stand through' in n or 'gone under' in n]
+    expect(not said, f'sound clothes: {[x[:90] for x in said]}')
 
 
 @case('clothes refuse a body that is not bound, and a place that is nowhere')
@@ -649,6 +658,10 @@ def _():
             except ValueError as e: said = str(e)
             expect(word in said, f'{which}, too {what}: {said or "made"}')
         expect((len(bpy.data.objects), len(bpy.data.meshes)) == count, f'{which}: refusals left objects behind')
+    body, rig = figure('chibi'); count = (len(bpy.data.objects), len(bpy.data.meshes))
+    try: g.tshirt(body, offset=.05); said = ''
+    except ValueError as e: said = str(e)
+    expect('openings' in said and (len(bpy.data.objects), len(bpy.data.meshes)) == count, f'a refusal for openings left something behind ({said[:60]})')
     body, rig = figure('adult'); count = (len(bpy.data.objects), len(bpy.data.meshes))
     def broken(p, s):
         if p.z > 1: raise KeyError('a slip in where()')
@@ -677,7 +690,7 @@ def _():
     for what, poses in (('empty', []), ('backwards', range(9, 1)), ('no clip', [1, 5])):
         try: g.clip_test(body, [shirt], poses, quiet=True); said = ''
         except ValueError as e: said = str(e)
-        expect('poses=' in said, f'{what}: {said or "taken"}')
+        expect(('no clip' if what == 'no clip' else 'names no frame') in said, f'{what}: {said or "taken"}')
     gait.walk(rig); bpy.context.scene.frame_set(7, subframe=.5)
     g.clip_test(body, [legs, shirt], [1, 5], quiet=True)
     near(bpy.context.scene.frame_float, 7.5, 1e-4, 'the frame after the test')
@@ -765,7 +778,7 @@ def _():
     expect(not [n for n in far['notes'] if n.severity == 'must fix'], f'{[str(n)[:60] for n in far["notes"]]}')
     expect(not far['clean'] and far['judged']['balloon'] < .9, f'a shirt 15 cm off the body is called clean, {far["judged"]["balloon"]:.0%} judged')
     said = g.clip_test(body, [legs, holed], quiet=True)
-    expect(not said['clean'] and any(n.severity == 'must fix' and 'hole' in str(n).lower() for n in said['notes']), f'the hole is not reported: {[str(n)[:60] for n in said["notes"]]}')
+    expect(not said['clean'] and any(n.severity == 'must fix' and 'not whole' in n for n in said['notes']), f'the hole is not reported: {[str(n)[:60] for n in said["notes"]]}')
 
 
 @case('a T-shirt is a T-shirt and trousers are trousers: openings, sleeves, hem, neck, legs')
@@ -857,11 +870,9 @@ def _():
     was = [v.co.copy() for v in shirt.data.vertices]
     got = g.let_out(body, [legs, shirt], quiet=True)
     expect(got['clean'], f'10 mm too tight is not let out: {shown(got)}')
-    rest = [v.co.copy() for v in shirt.data.vertices]
-    for v, p in zip(shirt.data.vertices, was): v.co = p
-    g.let_out(body, [legs, shirt], most=.003, quiet=True)
-    far = max((v.co - p).length for v, p in zip(shirt.data.vertices, was))
-    expect(far < .0031, f'most=.003, a point moved {far * 1000:.1f} mm')
+    body, rig, shirt, legs = dressed('adult'); pull_in(shirt, .0105); pull_in(legs, .0105); was = shapes(legs, shirt)
+    got = g.let_out(body, [legs, shirt], most=.001, quiet=True)  # no room to mend in: what was tried is not kept
+    expect(not got['clean'] and got['moved'] == 0 and shapes(legs, shirt) == was, f'most=.001: clean {got["clean"]}, moved {got["moved"] * 1000:.1f} mm')
     pull_in(shirt, .03); was = [v.co.copy() for v in shirt.data.vertices]
     got = g.let_out(body, [legs, shirt], most=.003, quiet=True)
     expect(not got['clean'] and got['moved'] == 0 and all((v.co - p).length < 1e-6 for v, p in zip(shirt.data.vertices, was)), f'clothes 30 mm too tight: moved {got["moved"] * 1000:.0f} mm, clean {got["clean"]}')
