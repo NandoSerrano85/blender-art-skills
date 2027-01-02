@@ -77,6 +77,8 @@ def _():
         for paint in ('#e8c476', '#e0ac45', '#ffd700', '#f0e040', '#b09030', '#d8a860'):
             sh = t.kind_shade(paint, kind); r, g, bl = rgb(sh)
             expect(g <= .755 * r and sat(sh) >= sat(paint) - .01, f'{kind} {paint}: shade {sh}, green {g / r:.2f} of red, saturation {sat(sh):.2f} for {sat(paint):.2f}')
+            for of in (kind, None):
+                line = t.line_of(paint, of); r, g, bl = rgb(line); expect(g <= .76 * r and rgb(line).max() < .7 * rgb(paint).max(), f'{of} {paint}: line {line}, green {g / r:.2f} of red')
 
 
 @case('each kind makes its shade from its paint, and takes the step of its kind')
