@@ -22,7 +22,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
 | [blender-cel-shading](skills/blender-cel-shading/SKILL.md) | Anime and illustration look, ink lines, skies |
-| [blender-character-animation](skills/blender-character-animation/SKILL.md) | Rigs, weights, movement, loops, export, sword runs, combat and flight references |
+| [blender-character-animation](skills/blender-character-animation/SKILL.md) | Rigs, weights, movement, loops, export, 2D face sheets, sword runs, combat and flight references |
 | [blender-export](skills/blender-export/SKILL.md) | Props and scenes to glTF, FBX and USD for engines and the web, with a report read from the written file |
 | [blender-presentation](skills/blender-presentation/SKILL.md) | Turntables, camera moves, shots cut together, titles and sound |
 

@@ -59,7 +59,7 @@ Draw the features as flat shapes on the face rather than modelling them, and giv
 
 ## Backgrounds
 
-Depth comes from colour: the farther, the paler, the bluer and the less contrast, with thinner lines or none. Clouds are one mass with a flat base, a clean shadow side and a base that melts into the sky. Keep the area behind the head calm. Painted texture (`texture='brush'`) belongs on ground, foliage and rock, not on skin.
+Depth comes from colour: the farther, the paler, the bluer and the less contrast, with thinner lines or none. Clouds are one mass with a flat base, a clean shadow side and a base that melts into the sky. Keep the area behind the head calm. Painted texture (`texture='brush'`) belongs on ground, foliage and rock, not on skin. A painted tree or meadow is blender-nature's `drawn.py`, leaf cards included.
 
 ## Moving pictures
 

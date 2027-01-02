@@ -73,7 +73,7 @@ Four poses: wind-up, swing, hit, settle. The strike is 1 to 4 frames for every w
 
 ## Anime timing
 
-`on_twos(r)` holds every drawing for two frames. Leave the camera and effects on ones. Use threes for calm moments and ones for the fastest action. Do not use it for soft 3D looks: there it reads as a stutter.
+`on_twos(r)` holds every drawing for two frames. Leave the camera and effects on ones. Use threes for calm moments and ones for the fastest action. Do not use it for soft 3D looks: there it reads as a stutter. A drawn face that changes by swapping pictures (a blink, mouth shapes) is a face sheet: `sheet.py`, `references/face-sheets.md`.
 
 ## Rig notes
 
