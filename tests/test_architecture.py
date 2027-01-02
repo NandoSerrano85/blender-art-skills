@@ -154,7 +154,7 @@ def _():
     raises(lambda: house.Plan([(0, 0), (7, 0), (9, 4), (0, 6)]).roof('gable'), 'goes over a rectangle or an L')
     raises(lambda: P().door(7, at=1), 'no wall 7')
     def low():
-        p = P(); p.door(0, at=4); p.porch(); built(p)
+        p = P(storey=2.55); p.door(0, at=4); p.porch(); built(p)
     raises(low, 'no room for a porch')
     def on_hip():
         p = P(); p.roof('hip'); p.chimney(at=(1.5, 1.5)); built(p)
@@ -348,7 +348,7 @@ def _():
     expect(made.get('flashing') and sound_mesh(made['flashing'][0])[0] == 0, 'no lead round the chimney')
     lead = world(made['flashing'][0]); stack = world(made['chimney'][0])
     expect(np.ptp(lead[:, 0]) > np.ptp(stack[:, 0]) + .03 and lead[:, 2].min() < stack[:, 2].min() + .01, 'the lead does not stand round the foot of the stack')
-    expect(made.get('curtain') and len(made['curtain']) == len(made['glass']), 'a window without curtains')
+    expect(made.get('curtain') and 0 < len(made['curtain']) <= len(made['glass']), 'no curtains')
     expect(not built(simple(RECT)).get('valley'), 'a valley on a plain rectangle')
     p = house.Plan(RECT, wall=.08); p.window(0, at=3); expect(not built(p).get('curtain'), 'curtains outside a thin wall')
     p = house.Plan(RECT, curtains=False); p.window(0, at=3); expect(not built(p).get('curtain'), 'curtains although none were asked')

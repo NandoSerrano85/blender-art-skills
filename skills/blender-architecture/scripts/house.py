@@ -11,7 +11,7 @@
 The walls are built round their openings, never cut: every wall is a stack of six-sided cells on shared points, and a face that two cells
 have is left out. So there are no boolean scraps, corners meet once, and no point sits in the middle of a neighbour's edge. The sizes that
 are not given come from research_notes/Architecture/note.md in the repository, and are this repository's choice where it says so."""
-import math
+import math, random
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'house.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import bmesh
@@ -27,6 +27,9 @@ SIZES = {'england': dict(storey=2.7, wall=.3, partition=.1, plinth=.3, door=(.96
 TEXTURES = {'brick': (.9, .9, 4, 12), 'tile': (1.2, 1.035, 4, 3), 'boards': (.6, 2.4, 4, 1), 'render': (2.0, 2.0, 0, 0), 'plaster': (2.0, 2.0, 0, 0)}
 COLOURS = {'brick': (.47, .16, .09), 'render': (.80, .74, .62), 'plaster': (.82, .79, .73), 'tile': (.16, .07, .06), 'ridge': (.28, .09, .05), 'lead': (.16, .18, .21), 'cloth': (.72, .62, .45), 'boards': (.36, .21, .10),
            'stone': (.52, .48, .40), 'wood': (.75, .72, .65), 'door': (.05, .16, .14), 'glass': (.45, .60, .68), 'metal': (.05, .055, .06), 'pot': (.42, .14, .08)}
+
+
+def _down(v): return math.floor(v * 100 + 1e-6) / 100
 
 
 def _v2(p): return Vector((float(p[0]), float(p[1])))
@@ -59,7 +62,8 @@ class Wall:
 class Plan:
     """The plan of a house. Nothing is built until house.build; every method refuses in words what cannot be built."""
 
-    def __init__(self, points, storeys=1, storey=None, wall=None, partition_wall=None, plinth=None, walls='brick', upper=None, knee=0.0, curtains=True, style='england'):
+    def __init__(self, points, storeys=1, storey=None, wall=None, partition_wall=None, plinth=None, walls='brick', upper=None, knee=0.0, curtains=True, style='england', seed=1):
+        self.seed = seed
         if style not in SIZES: raise ValueError(f'there are no sizes for the style {style!r}: {", ".join(SIZES)}; add a row to house.SIZES')
         S = SIZES[style]; storey, wall = S['storey'] if storey is None else storey, S['wall'] if wall is None else wall
         partition_wall, plinth = S['partition'] if partition_wall is None else partition_wall, S['plinth'] if plinth is None else plinth
@@ -73,7 +77,7 @@ class Plan:
         if walls not in ('brick', 'render') or upper not in (None, 'brick', 'render'): raise ValueError('walls and upper are "brick" or "render"')
         if not .08 <= wall <= 1.0: raise ValueError(f'an outer wall of {wall} m: walls here are 0.08 to 1.0 m thick')
         if not .05 <= partition_wall <= .6: raise ValueError(f'a partition of {partition_wall} m: partitions are 0.05 to 0.6 m thick')
-        if storey - SLAB < 2.2: raise ValueError(f'a storey of {storey} m leaves {storey - SLAB:.2f} m under the ceiling; give 2.5 or more, 2.55 for a door 2.1 m high')
+        if storey - SLAB < 2.2: raise ValueError(f'a storey of {storey} m leaves {storey - SLAB:.2f} m under the ceiling; give 2.55 or more')
         if not 0 <= plinth <= 1.5: raise ValueError(f'a plinth of {plinth} m: 0 to 1.5 m')
         n = len(pts)
         for i in range(n):
@@ -155,10 +159,10 @@ class Plan:
         # at a corner that turns in, the inner face runs on past the end of the wall: the end of the wall is the limit, and the lintel needs room
         lo = w.inner[0] + .08 if w.inner[0] >= 0 else LINTEL + .01
         hi = w.inner[1] - .08 if w.inner[1] <= w.L else w.L - LINTEL - .01
-        if width > hi - lo: raise ValueError(f'{what} is {width:g} m wide and the wall has {hi - lo:.2f} m between its corners')
-        if x0 < lo - EPS or x1 > hi + EPS: raise ValueError(f'{what} runs into a corner: its middle may be {lo + width / 2:.2f} to {hi - width / 2:.2f} m along the wall')
+        if width > hi - lo: raise ValueError(f'{what} is {width:g} m wide and the wall has {_down(hi - lo):.2f} m between its corners')
+        if x0 < lo - EPS or x1 > hi + EPS: raise ValueError(f'{what} runs into a corner: its middle may be {-_down(-lo - width / 2):.2f} to {_down(hi - width / 2):.2f} m along the wall')
         top = (self.knee if loft else self.storey - SLAB) - LINTEL
-        if sill < 0 or sill + height > top + EPS: raise ValueError(f'{what}: sill {sill:g} and height {height:g} reach {sill + height:.2f} m; the lintel needs the head at {top:.2f} m or below')
+        if sill < 0 or sill + height > top + EPS: raise ValueError(f'{what}: sill {sill:g} and height {height:g} reach {sill + height:.2f} m; the lintel needs the head at {_down(top):.2f} m or below')
         for o in self.openings:
             gap = .1 if isinstance(wall, str) else 2 * LINTEL          # outer walls: two lintels need their bearing side by side
             if o['wall'] == w.name and o['storey'] == storey and x0 < o['x1'] + gap - EPS and o['x0'] < x1 + gap - EPS and sill < o['z1'] + LINTEL - EPS and o['z0'] < sill + height + LINTEL - EPS:
@@ -371,13 +375,14 @@ def uv_true(obj, axis=(1, 0, 0)):
     axis: which way u runs on a flat face (the direction of wall 0)."""
     me = obj.data; layer = me.uv_layers.get('UVMap') or me.uv_layers.new(name='UVMap'); axis = Vector(axis).normalized(); up = Vector((0, 0, 1))
     uv = np.zeros((len(me.loops), 2))
+    eave = min((me.vertices[i].co.z + obj.location.z for f in me.polygons if .05 < f.normal.z < .999 for i in f.vertices), default=0.0)   # courses start here
     for f in me.polygons:
         n = f.normal; t = up.cross(n)
         t = axis if t.length < 1e-3 else t.normalized(); b = n.cross(t)
         m = me.materials[f.material_index] if me.materials else None; w, h = m.get('metres', (1.0, 1.0)) if m else (1.0, 1.0)
         for i in f.loop_indices:
             p = me.vertices[me.loops[i].vertex_index].co + obj.location
-            v = p.z / b.z if .05 < b.z < .999 else p.dot(b)          # on a slope courses count by height: they meet at hips and valleys
+            v = (p.z - eave) / b.z if .05 < b.z < .999 else p.dot(b)          # on a slope courses count by height: they meet at hips and valleys
             uv[i] = (p.dot(t) / w, v / h)
     layer.data.foreach_set('uv', uv.ravel())
 
@@ -619,7 +624,6 @@ def _roof(plan, wings, part):
     for i, j in border.items(): slab.face([bot(i), bot(j), top(j), top(i)], 'tile', False)
     loop = [next(iter(border))]
     while border[loop[-1]] != loop[0]: loop.append(border[loop[-1]])
-    part('roof', 'roof', slab)
     flat = [world(pts[i]) for i in loop]; n = len(flat)
     corners = [k for k in range(n) if abs(_cross((flat[k] - flat[k - 1]).normalized(), (flat[(k + 1) % n] - flat[k]).normalized())) > 1e-3
                or abs((z[loop[k]] - z[loop[k - 1]]) / (flat[k] - flat[k - 1]).length - (z[loop[(k + 1) % n]] - z[loop[k]]) / (flat[(k + 1) % n] - flat[k]).length) > 1e-3]
@@ -633,6 +637,17 @@ def _roof(plan, wings, part):
     part('fascia', 'fascia', board)
     eave = min(zs)                                                    # gutters hang along the level edges at the lowest height
     level = [abs(zs[k] - eave) < 1e-3 and abs(zs[(k + 1) % m] - eave) < 1e-3 for k in range(m)]
+    t = math.tan(math.radians(r['pitch'])); lip = _offset(ring, .07)  # tiles hang over the fascia: a thin edge that casts a line
+    section = [(0, .001), (.02, .001), (.07, -.05 * t), (.07, -.05 * t + .035), (0, .036)]      # 1 mm over the slab's own edge: its own solid
+    for k in range(m):
+        if not level[k]: continue
+        j = (k + 1) % m; along = (ring[j] - ring[k]).normalized(); n = Vector((along.y, -along.x))
+        end = lambda i, mitred, d, h: (*(ring[i] + ((lip[i] - ring[i]) * (d / .07) if mitred else n * d)), zs[i] + h)
+        a = [end(k, level[k - 1], d, h) for d, h in section]; b = [end(j, level[j], d, h) for d, h in section]
+        for i in range(5): slab.face([a[i], a[(i + 1) % 5], b[(i + 1) % 5], b[i]], 'tile')
+        slab.face(a[::-1], 'tile'); slab.face(b, 'tile')
+    part('roof', 'roof', slab)
+    gz = max(.06, .05 * t + .012)                                     # the gutter under that edge
     runs = []
     for k in range(m):
         if level[k] and not level[k - 1]:
@@ -642,9 +657,9 @@ def _roof(plan, wings, part):
     if all(level): runs = [list(range(m)) + [0]]
     profile = [(0, 0), (.015, -.045), (.056, -.062), (.097, -.045), (.112, 0), (.097, 0), (.085, -.035), (.056, -.048), (.027, -.035), (.015, 0)]
     for i, run in enumerate(runs):                                    # the roof's border runs counterclockwise: right of the way is away from the house
-        way = [Vector((*out[k], zs[k] - .06)) for k in run]
+        way = [Vector((*out[k], zs[k] - gz)) for k in run]
         g = _Mesh(); _sweep(g, way, profile, 'metal', closed=all(level)); part(f'gutter {i + 1}', 'gutter', g)
-    _downpipes(plan, runs, out, zs, eave, part)
+    _downpipes(plan, runs, out, zs, eave - (gz - .06), part)
     return pieces, thick
 
 
@@ -813,6 +828,7 @@ def _chimney(plan, wings, pieces, thick, part, c, k):
 
 def _fittings(plan, part):
     """Frame, glass, leaf, sill and lintel of every opening."""
+    rng = random.Random(plan.seed); hung = 0; windows = [o for o in plan.openings if o['kind'] == 'window' and not isinstance(o['wall'], str)]
     for k, o in enumerate(plan.openings):
         w = plan.wall(o['wall']); inner = isinstance(o['wall'], str); base = plan.plinth + o['storey'] * plan.storey
         x0, x1, za, zb = o['x0'], o['x1'], base + o['z0'], base + o['z1']; door = o['kind'] == 'door'
@@ -854,7 +870,9 @@ def _fittings(plan, part):
             for a, b, c, d in panes: box(glass, a, b, mid - .003, mid + .003, c, d, 'glass')
             part(f'{label} glass', 'glass', glass)
             d0 = back + depth + .004
-            if plan.curtains and not inner and d0 + .02 <= w.t:       # two drawn curtains behind the glass: a window of a house that is lived in
+            drawn_ = not inner and (rng.random() < .65 or (not hung and o is windows[-1]))
+            if plan.curtains and drawn_ and d0 + .02 <= w.t:          # two drawn curtains behind some of the glass: a house that is lived in
+                hung += 1
                 cloth = _Mesh(); wide = (x1 - x0) * .24
                 for a, b in ((x0 + .008, x0 + wide), (x1 - wide, x1 - .008)): box(cloth, a, b, d0, d0 + .015, foot + .008, zb - .008, 'cloth')
                 part(f'{label} curtains', 'curtain', cloth)
@@ -899,13 +917,17 @@ def _canopy(plan, part, s, nth):
     if not doors: raise ValueError('there is no outer door on the ground floor for the porch')
     o = doors[0]; w = plan.wall(o['wall']); a, b = o['x0'] - .3, o['x1'] + .3; z = plan.plinth + o['z1'] + LINTEL + .02; out = s['out']
     if a < .02 or b > w.L - .02: raise ValueError('the porch is wider than the wall beside its door; move the door from the corner')
-    drop = out * math.tan(math.radians(28)); head = z + drop + .06
+    drop = out * math.tan(math.radians(28)); head = z + drop + .06; back = 0.0
     r = plan._roof
     if r and r['kind'] != 'flat' and plan.storeys == 1:
         top = plan.plinth + plan.height(); wings = _wings(plan); loc, _ = _local(plan)
         u = _under(wings, loc(w.at((a + b) / 2, -min(r['over'], out))))
         if u is not None and plan.plinth + u < top - .02:             # an eave above this door, not a gable
-            head = min(head, plan.plinth + u - .3); drop = head - z - .06
+            over = min(r['over'], out); foot = plan.plinth + u + ROOF_THICK / math.cos(math.radians(r['pitch'])) - .2      # the foot of the fascia
+            limit = lambda fall: foot - .09 + fall * over / out      # the highest the porch can meet the wall and pass under that foot
+            low = plan.plinth + o['z1'] + .05                        # the lowest its front may hang over the door
+            if head > limit(drop):
+                drop = min(drop, (foot - .09 - low) / max(1 - over / out, 1e-6)); head = limit(drop); back = .025   # in front of the lintel
             if drop < .08: raise ValueError(f'there is no room for a porch under the eaves over the door on wall {w.name}; put the door in a gable wall, or give the house taller storeys')
     for q in plan.openings:                                          # nothing of the porch may hang before another window or door
         if q is o or q['wall'] != w.name: continue
@@ -913,7 +935,7 @@ def _canopy(plan, part, s, nth):
         slab_hit = q['x0'] < b and a < q['x1'] and z0q < head + .07 and head - drop < z1q
         post_hit = any(q['x0'] < x + .06 and x < q['x1'] for x in (a + .06, b - .12)) and z0q < head and head - drop - .45 < z1q
         if slab_hit or post_hit: raise ValueError(f'the porch would hang before the {q["kind"]} at {(q["x0"] + q["x1"]) / 2:g} on wall {w.name}; move it 0.4 m from the door, or make the porch less deep')
-    slab = _Mesh(); foot = [w.at(a, -out), w.at(b, -out), w.at(b, 0), w.at(a, 0)]
+    slab = _Mesh(); foot = [w.at(a, -out), w.at(b, -out), w.at(b, -back), w.at(a, -back)]
     slab.cell(foot, [head - drop, head - drop, head, head], [head - drop + .07, head - drop + .07, head + .07, head + .07], ('wood', 'wood', 'wood', 'wood', 'tile', 'wood'))
     part(f'porch roof{nth}', 'porch', slab)
     for k, x in enumerate((a + .06, b - .12)):                          # a bracket: a post on the wall, an arm under the roof, a brace
@@ -941,7 +963,7 @@ def _clear_eaves(plan, wings):
             if edge < head - EPS:
                 fits = max(r['over'] - (head - edge) / t, 0)
                 raise ValueError(f'the eaves reach down to {edge - plan.plinth:.2f} m, before the {o["kind"]} at {(o["x0"] + o["x1"]) / 2:g} on wall {w.name} (head {head - plan.plinth:.2f}): '
-                                 f'an overhang of {fits:.2f} m or less fits, or lower the head')
+                                 f'an overhang of {_down(fits):.2f} m or less fits, or lower the head')
 
 
 def build(plan, name='house', collection=None, bevel=True):

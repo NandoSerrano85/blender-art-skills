@@ -146,11 +146,11 @@ def _in(tree, p, deep):
     if tree.find_nearest(p)[3] <= deep: return False
     votes = 0
     for way in WAYS:
-        at, n = p, 0
+        at, n, last = p, 0, None
         for _ in range(64):
             hit = tree.ray_cast(at, way)
             if hit[0] is None: break
-            n += 1; at = hit[0] + way * 1e-5
+            n += not (hit[2] == last and hit[3] < 1e-3); last = hit[2]; at = hit[0] + way * 1e-5      # a face met at a slant is found twice: count it once
         votes += n % 2
     return votes >= 2
 
@@ -172,27 +172,29 @@ def inside(objs=None, deep=.005):
     """Faces inside each other: a part that runs more than `deep` into another, and two faces in one place that will flicker."""
     parts = _parts(objs); out = []; seen = {}
     if not parts: return out
-    data, box, mid = {}, {}, {}
+    data, box, mid, solid = {}, {}, {}, {}
     for o in parts:                                                   # every mesh round its own middle: rays keep their millimetres there, however far the street runs
-        co, F = _solid(o); mid[o] = co.mean(0); data[o] = (F, _bvh(o, mid[o])); box[o] = (co.min(0), co.max(0))
+        co, F = solid[o] = _solid(o); mid[o] = co.mean(0); data[o] = (F, _bvh(o, mid[o])); box[o] = (co.min(0), co.max(0))
     tris = {}
     for o in parts: me = _mesh(o); me.calc_loop_triangles(); tris[o] = _world(o)[np.array([t.vertices[:] for t in me.loop_triangles])]
-    for o, (F, _) in data.items():                                    # two faces in one place, looking the same way
-        co = _solid(o)[0]
+    for o, (co, F) in solid.items():                                  # two faces in one place, looking the same way
+        pts_ = co.tolist()
         for f in F:
-            p = co[f]; n = np.cross(p, np.roll(p, -1, 0)).sum(0); size = np.linalg.norm(n)
+            p = [pts_[i] for i in f]; x = y = z = 0.0
+            for a, b in zip(p, p[1:] + p[:1]): x += a[1] * b[2] - a[2] * b[1]; y += a[2] * b[0] - a[0] * b[2]; z += a[0] * b[1] - a[1] * b[0]
+            size = math.sqrt(x * x + y * y + z * z)
             if size < 1e-8: continue
-            key = (tuple(np.round(p.mean(0), 3)), tuple(np.round(n / size, 2)))
+            key = (tuple(round(sum(c) / len(p), 3) for c in zip(*p)), (round(x / size, 2), round(y / size, 2), round(z / size, 2)))
             if key in seen: out.append(must(f'two faces of {seen[key]} and {o.name} lie in one place and will flicker', 'delete one', object=o.name, check='house_check.inside'))
             seen[key] = o.name
+    lows, highs = np.array([box[o][0] for o in parts]), np.array([box[o][1] for o in parts])
     for a in parts:
         me = _mesh(a); me.calc_loop_triangles()
         T = _world(a)[np.array([t.vertices[:] for t in me.loop_triangles])]; c = T.mean(1, keepdims=True)
         pts = np.vstack([c[:, 0], (T * .97 + c * .03).reshape(-1, 3), ((T + np.roll(T, -1, 1)) / 2 * .97 + c * .03).reshape(-1, 3)])
-        for b in parts:
+        for b in (parts[i] for i in np.nonzero(np.all((lows < box[a][1] - deep) & (highs > box[a][0] + deep), axis=1))[0]):   # only what its box reaches
             if a is b or (a['house'] == b['house'] == 'ridge'): continue
             lo, hi = box[b]
-            if np.any(box[a][0] > hi - deep) or np.any(box[a][1] < lo + deep): continue
             near = pts[np.all((pts > lo) & (pts < hi), axis=1)]
             n = sum(_in(data[b][1], Vector(p - mid[b]), deep) and _skin(tris[b], p) > deep for p in near)
             if n: out.append(should(f'{a.name} runs into {b.name} ({n} points of it are inside)', 'move it or end it at the face', object=a.name, check='house_check.inside'))
@@ -288,8 +290,18 @@ def stairs(objs=None):
 
 def joins(objs=None):
     """T joins between walls: a point of one face in the middle of another's edge. A game body trips on them, and they sparkle."""
-    parts = _parts(objs, 'walls')
-    if not parts: return []
+    rest = _parts(objs, 'walls'); found = 0; first = rest[0].name if rest else None
+    box = {o: (co.min(0) - .01, co.max(0) + .01) for o in rest for co in (_world(o),)}
+    while rest:                                                       # walls that touch are taken together: a street is many small questions, not one
+        group = [rest.pop()]
+        for a in group:
+            near_ = [b for b in rest if np.all(box[a][0] <= box[b][1]) and np.all(box[b][0] <= box[a][1])]
+            group += near_; rest = [b for b in rest if b not in near_]
+        found += _joined(group)
+    return [should(f'{found} T joins in the walls', 'make the faces on both sides share their points', object=first, check='house_check.joins')] if found else []
+
+
+def _joined(parts):
     P, E = [], set()
     for o in parts:
         co, F = _solid(o); base = len(P); P += list(co)
@@ -302,7 +314,7 @@ def joins(objs=None):
         t = (P - a) @ d / L2
         near = (t > 1e-3) & (t < 1 - 1e-3)
         found += int(np.any(np.linalg.norm(P[near] - a - t[near, None] * d, axis=1) < 1e-3))
-    return [should(f'{found} T joins in the walls', 'make the faces on both sides share their points', object=parts[0].name, check='house_check.joins')] if found else []
+    return found
 
 
 def check(objs=None, quiet=False):
