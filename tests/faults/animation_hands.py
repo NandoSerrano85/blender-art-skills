@@ -9,6 +9,10 @@ GRIP_CASE = 'a sword off the palm or through the hand, and a fist or a flat hand
 SIZES = 'hands of wrong proportions are reported'
 
 FIXES = [
+    ('hands: a fist is folded shut', HA,
+     "_FIST = [(1, 72, 120, 92, 0), (0, 75, 122, 92, 0),", "_FIST = [(1, 45, 60, 40, 0), (0, 45, 60, 40, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
+    ('hands: the thumb of a fist does not stick out', HA,
+     "c += 20 * max(0, (pts[3] - h.wrist).dot(-h.back) - front) / h.long", "pass", 'test_hands', 'a fist and a pointing hand are closed'),
     ('hands: a finger that stands off the held thing is reported', RC,
      "if gap.get(f, 0) > near:", "if False:", 'test_hands', GRIP_CASE),
     ('hands: a part of the hand inside the held thing is reported', RC,
@@ -27,6 +31,8 @@ FIXES = [
      "if not act: _hang(target)", "pass", 'test_hands', 'a new clip starts with the hands hanging'),
     ('hands: poses keyed before clip() are still taken over', MO,
      "len(curves(old)) == old.get('hand keys', 0)", "not curves(old)", 'test_hands', 'a new clip starts with the hands hanging'),
+    ('hands: the forearm runs evenly into the wrist, with no cuff', FIG,
+     "for k in range(far + 1, len(rings) - 1):", "for k in []:", 'test_hands', 'the fingers are bound in a relaxed curl'),
     ('hands: the fingers are bound curled', FIG,
      "if hands: _curl(mesh, names, more, ends, backs)", "pass", 'test_hands', 'the fingers are bound in a relaxed curl'),
     ('hands: a middle finger too long for its palm is reported', FC,

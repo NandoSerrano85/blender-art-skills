@@ -12,6 +12,7 @@ from harness import case, expect, main, metric, near, out, use
 use('blender-textures', 'blender-modeling', 'blender-cel-shading', 'blender-character-animation', 'blender-character-modeling', 'blender-art-director')
 import bpy, bmesh
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 import figure as f, figure_check as fc, hands, hero, motion as m, rig_check as rc
 
 FOUR = ('index', 'middle', 'ring', 'little')
@@ -41,6 +42,43 @@ def shoved(rig, side, prop, by):
     was = prop.matrix_world.copy(); turn = (rig.matrix_world @ rig.pose.bones['hand.' + side].matrix @ rig.data.bones['hand.' + side].matrix_local.inverted()).to_3x3()
     prop.matrix_world = Matrix.Translation(turn @ by) @ was; bpy.context.view_layer.update()
     notes = rc.grip(rig, prop, side, quiet=True)['notes']; prop.matrix_world = was; bpy.context.view_layer.update(); return notes
+
+
+def posed(rig, side):
+    """The skin of one hand as it is posed: points, triangles and the bone each point follows most, and the hand's own directions."""
+    bpy.context.view_layer.update(); mesh = hands._finger_skins(rig, side)[0]; V, F = rc._mesh_of([mesh], Matrix.Identity(4)); h = hands.Hand(rig, side)
+    names = {g.index: g.name for g in mesh.vertex_groups}; of = [max(((g.weight, names[g.group]) for g in v.groups), default=(0, ''))[1] for v in mesh.data.vertices]
+    turn = rig.pose.bones['hand.' + side].matrix @ rig.data.bones['hand.' + side].matrix_local.inverted(); R = turn.to_3x3()
+    return V, F, of, turn @ h.wrist, R @ h.along, R @ h.side_, R @ h.back, h.long
+
+
+def windows(rig, side):
+    """Rays straight from the thumb side through the fingers: the places that miss the hand and that it shuts in all round, where light comes through."""
+    V, F, _, wrist, along, thumbward, back, long = posed(rig, side); tree = BVHTree.FromPolygons(V, F); step = long / 90
+    lit = {(i, j): tree.ray_cast(wrist + along * i * step + back * j * step + thumbward * long, -thumbward, 2 * long)[0] is None for i in range(22, 90) for j in range(-45, 27)}
+    by = lambda k: ((k[0] + a, k[1] + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+    seen = {k for k in lit if lit[k] and any(q not in lit for q in by(k))}; todo = list(seen)
+    while todo:
+        for q in by(todo.pop()):
+            if lit.get(q) and q not in seen: seen.add(q); todo.append(q)
+    return sum(lit.values()) - len(seen)
+
+
+def beak(rig, side):
+    """How far the thumb's tip reaches out in front of the first two fingers, as a share of the hand."""
+    V, _, of, wrist, _, _, back, long = posed(rig, side); front = max((p - wrist).dot(-back) for p, n in zip(V, of) if n.endswith('.' + side) and n.split(' ')[0] in ('index', 'middle'))
+    return ((rig.pose.bones[f'thumb 3.{side}'].tail - wrist).dot(-back) - front) / long
+
+
+@case('a fist and a pointing hand are closed: no light through them from the thumb side, and the thumb does not stick out')
+def _():
+    _, rig = built(); out = 0.0
+    for side in 'LR':
+        for pose in ('fist', 'point'):
+            m.hand(rig, side, pose, frame=None); through = windows(rig, side); past = beak(rig, side); out = max(out, past)
+            expect(not through, f'{pose} {side}: light comes through at {through} places')
+            expect(past < .035, f'{pose} {side}: the thumb reaches {past:.3f} of the hand in front of the fingers, half a finger is 0.039')
+    metric('fist: thumb past the fingers, share of the hand', out, 'lower')
 
 
 @case('each hand pose gives the angles of the table back, the same on both hands')
@@ -134,6 +172,12 @@ def _():
     expect(all(b <= a * 1.02 for a, b in zip(widths[:narrow], widths[1:narrow + 1])) and all(b >= a * .98 for a, b in zip(widths[narrow:], widths[narrow + 1:])),
            f'the wrist is not one line with one narrowest place: {[round(w * 1000) for w in widths]} mm')
     metric('wrist: largest step in width over a twentieth of the hand, mm', steps * 1000, 'lower')
+    up = hands.Hand(rig, 'L').back; thick = []
+    for k in range(-10, 0):                                                     # the forearm from most of a hand's length away: the thickness falls evenly, with no cuff
+        x = k * .07 * long; cut = [P[e.vertices[0]].lerp(P[e.vertices[1]], (x - a) / (b - a)) for e in me.edges for a, b in [(P[e.vertices[0]].dot(along), P[e.vertices[1]].dot(along))] if (a - x) * (b - x) < 0]
+        seen = [p.dot(up) for p in cut if (p - along * p.dot(along)).length < .45 * long]; thick.append(max(seen) - min(seen))
+    falls = [a - b for a, b in zip(thick, thick[1:])]; usual = sorted(falls)[len(falls) // 2]
+    expect(max(falls) < 1.5 * usual, f'a step in the forearm just under the wrist: it thins by {[round(d * 1000, 1) for d in falls]} mm, slice by slice')
 
 
 @case('hands of wrong proportions are reported, and sound ones of several ages are not')
