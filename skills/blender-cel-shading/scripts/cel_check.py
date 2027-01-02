@@ -444,7 +444,7 @@ def _paints(mats, standard=True):
         if cel['shadow'] != cel['base'] and v1 > 0.08 and (s1 < 0.06 or (s0 > 0.25 and s1 < 0.5 * s0)):
             said = f'{m.name}: its shade {cel["shadow"]} is grey, with less colour than the paint {cel["base"]} lit'
             made = toon.kind_shade(cel['base'], cel['kind']) if cel.get('kind') else toon.shadow_of(cel['base'])
-            if s0 < 0.1 and cel['shadow'] != made:           # grey under a paint of hardly any colour, chosen by hand: manga, a neutral rock
+            if s0 < 0.06 and cel['shadow'] != made:           # grey under a paint of hardly any colour, chosen by hand: manga, a neutral rock
                 notes.append(note(said + ', as chosen by hand', 'Right for manga or a neutral thing; anywhere else it reads as dirt', object=m.name))
             elif _of_the_field(base, shade):                 # land.tones(paint): the meadow's own two tints
                 notes.append(note(said + ', as the tints of a drawn field make it', 'Right for the ground and things of the field; on a figure give toon(kind=...) and leave shadow= out', object=m.name))

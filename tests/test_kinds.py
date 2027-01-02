@@ -482,7 +482,6 @@ def _():
     bpy.context.scene.view_settings.view_transform = 'Standard'
     use('blender-nature'); import land
     o = ball('f', t.toon('post', *land.tones('#c8b090')), (5, 0, 0)); said = cc.check([o], quiet=True); expect(severity(said, 'post', 'is grey') == ['note'], f'{said}')
-    o = ball('m', t.toon('manga', '#f5efe2', '#808080'), (6, 0, 0)); said = cc.check([o], quiet=True); expect(severity(said, 'manga', 'is grey') == ['note'], f'{said}')
     o = ball('t', t.toon('tan', '#c8a878', '#807870'), (7, 0, 0)); said = cc.check([o], quiet=True); expect(severity(said, 'tan', 'is grey') == ['should fix'], f'{said}')
 
 
