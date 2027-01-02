@@ -47,4 +47,23 @@ So the new head's lower far eye is not lost to its nose or hollows: its eyes are
 - The far eye, above. Issue 132 (the face reshaped with the view) is the way to have both.
 - The rings round eyes, nose and mouth are not in the mesh (issue 155).
 
+## A variant: younger (`variant.jpg`)
+
+Made beside the new head, which is not changed. Same camera and light. Judge the two tones at 0 and 30 degrees.
+
+![the new head and the younger variant at 0, 30, 60 and 90 degrees: grey, with eyes, two tones](variant.jpg)
+
+- **Eyes** 42 mm high, 17.5 % of head height, as today's head (11 % before), the width kept. The table then says so: an eye 95 % as high as wide, against 55 % to 68 %. The table is for one style; pass your own numbers.
+- **Lower face** from nose tip to chin about 9 % shorter, the chin rounder and wider.
+- **Dip beside the mouth** filled (`form={'fill': 1}`, new and off by default), the muzzle at 0.7.
+- **Nose tip** sharper from the side; **forehead** leans back.
+- **Shade**: `round_normals(smooth=14)` averages the normals where the egg applies. The lit island under the lower lip is gone.
+
+| Head | far eye at 20, 30, 40 degrees | form between brows and mouth |
+|---|---|---|
+| new | 0.71, 0.53, 0.36 | 1.3 % |
+| variant | 0.69, 0.51, 0.35 | 0.8 % |
+
+Still weak in the variant: the edge of the shade is uneven at the top and side of the head, where the egg's mask has ended (hair covers it there); the nose looks thin and a little crooked in grey under the side light; the chin ends flat from the side. The variant's rows and side line are in this note's scratch script only, not in the kit.
+
 Nothing is a settled default before the owner has looked.

@@ -221,18 +221,19 @@ def _side_line(points):
 # The soft forms of a head from cuts, each a factor: 1 is the shape of a good anime figure, 0 leaves it out, 2 is the most.
 FORM = {'brow': 'the brow stands a little forward', 'hollow': 'a hollow behind each drawn eye, deeper at the outer corner', 'bridge': 'a bridge from between the eyes to the tip of the nose',
         'cheek': 'full cheeks under the eyes, fullest below the outer corner', 'muzzle': 'the slight muzzle that carries the mouth', 'lips': 'a step at the lips',
-        'chin': 'a hollow under the lip and a round chin', 'temple': 'temples that turn away', 'jaw': 'the side of the jaw turns away'}
+        'chin': 'a hollow under the lip and a round chin', 'temple': 'temples that turn away', 'jaw': 'the side of the jaw turns away',
+        'fill': 'fills the dip between cheek and muzzle beside the mouth, and softens the muzzle\'s sides; only when asked for by name'}
 
 
 def _form(form):
-    """Every factor of FORM: one number for all, or a dictionary for some of them (the others stay at 1)."""
+    """Every factor of FORM: one number for all, or a dictionary for some of them (the others stay at 1). fill is 0 unless named."""
     if form is None: form = {}
-    given = form if isinstance(form, dict) else {k: form for k in FORM}
+    given = form if isinstance(form, dict) else {k: form for k in FORM if k != 'fill'}
     odd = sorted(set(map(str, given)) - set(FORM))
     if odd: raise ValueError(f'from_cuts: no form called {", ".join(odd)}. There are: {", ".join(FORM)}')
     for k, v in given.items():
         if not isinstance(v, numbers.Real) or not 0 <= v <= 2: raise ValueError(f'from_cuts: form {k}={v!r} is not a factor from 0 to 2')
-    return {k: float(given.get(k, 1)) for k in FORM}
+    return {k: float(given.get(k, 0 if k == 'fill' else 1)) for k in FORM}
 
 
 class Head:
@@ -375,6 +376,7 @@ class Head:
             y += K['bridge'] * high * bell(x / (.016 + .016 * min(t, 1)))
         y += .034 * K['cheek'] * bell((ax - ex - ew * .2) / .095, (z - ez + .130) / .075)
         y += .020 * K['muzzle'] * bell(x / .095, (z - mz - .008) / .058)
+        y += .014 * K['fill'] * bell((ax - .115) / .055, (z - mz - .020) / .062)
         y += K['lips'] * (.004 * bell(x / .045, (z - mz - .015) / .012) + .002 * bell(x / .038, (z - mz + .017) / .012) - .003 * bell(x / .055, (z - mz) / .008))
         y += K['chin'] * (.016 * bell(x / .065, (z - .045) / .032) - .004 * bell(x / .075, (z - mz + .048) / .024))
         y -= .030 * K['temple'] * ease((ax / w - .5) / .5) * bell((z - ez - .08) / .17)

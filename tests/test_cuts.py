@@ -96,7 +96,7 @@ def _():
     ex, ez, mz = PLACES['eye_x'], PLACES['eye_z'], PLACES['mouth_z']
     where = {'brow': (ex, ez + .11, -1), 'hollow': (ex, ez, 1), 'bridge': (0, PLACES['nose_z'] + .01, -1), 'cheek': (ex + .03, ez - .13, -1), 'muzzle': (0, mz + .035, -1),
              'lips': (0, mz + .015, -1), 'chin': (0, .045, -1), 'temple': (.30, ez + .08, 1), 'jaw': (.13, .11, 1)}
-    expect(set(where) == set(f.FORM), f'a form without a place here: {set(f.FORM) ^ set(where)}')
+    expect(set(where) | {'fill'} == set(f.FORM), f'a form without a place here: {set(f.FORM) ^ set(where)}')
     for name, (x, z, way) in where.items():
         none, one, two = (front(x, z, form={**dict.fromkeys(f.FORM, 0), name: k}) for k in (0, 1, 2))
         expect((one - none) * way > .6, f'{name} moved the skin by {one - none:.2f} mm at its place')
@@ -104,6 +104,9 @@ def _():
     bare = front(ex, ez, form=0); near(bare, front(ex, ez, form=dict.fromkeys(f.FORM, 0)), 1e-6, 'form=0')
     expect(abs(front(ex, ez) - bare) > 2, 'no form is the default')
     expect(front(ex + .075, ez, form={'hollow': 2}) - front(ex + .075, ez, form={'hollow': 0}) > front(ex - .075, ez, form={'hollow': 2}) - front(ex - .075, ez, form={'hollow': 0}) + .5, 'the outer corner of the hollow is no deeper than the inner one')
+    beside = (.115, mz + .02); off = front(*beside); filled = front(*beside, form={'fill': 1})
+    expect(off - filled > .6, f'fill moved the skin beside the mouth by {off - filled:.2f} mm')
+    near(front(*beside, form=1), off, 1e-6, 'one factor for all leaves fill out'); near(front(0, mz + .02, form={'fill': 1}), front(0, mz + .02), .3, 'fill at the middle line')
     refused(('no form called', 'nostril'), lambda: f.Head.from_cuts(ROWS, form={'nostril': 1}))
     refused(('factor',), lambda: f.Head.from_cuts(ROWS, form={'cheek': 5}))
     refused(('factor',), lambda: f.Head.from_cuts(ROWS, form=-1))
@@ -280,6 +283,22 @@ def _():
         if p.z < -.05: expect((wide[i][1] - n).length < .01, f'widths changed height {p.z}')
         if p.z > .55 and abs(p.x) > .5: expect(abs(wide[i][1].x) > abs(n.x) + .05, 'widths did not widen')
     expect(any((plain[i][1] - boxed[i][1]).length > .05 for i in plain), 'box changes nothing')
+
+
+@case('round_normals: smooth takes the small waves out of the normals where the egg applies, and only there')
+def _():
+    def normals(smooth):
+        reset(); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4); o = bpy.context.object
+        for i, v in enumerate(o.data.vertices): v.co *= 1.06 if i % 7 == 0 else 1
+        o.data.shade_smooth()
+        toon.round_normals(o, amount=.3, mask=lambda co, n: 1.0 if co.x > 0 else 0.0, smooth=smooth); o.data.update()
+        co = [v.co.copy() for v in o.data.vertices]; n = [None] * len(co)
+        for l in o.data.loops: n[l.vertex_index] = Vector(o.data.corner_normals[l.index].vector)
+        waves = sum((a - p.normalized()).length for p, a in zip(co, n) if p.x > .3)    # how far from a smooth ball's
+        return co, n, waves
+    co, rough, before = normals(0); _, smooth, after = normals(10)
+    expect(after < .7 * before, f'smooth left {after / before:.0%} of the waves')
+    expect(max((a - b).length for p, a, b in zip(co, rough, smooth) if p.x < 0) < .01, 'smooth changed normals outside the mask')
 
 
 main()

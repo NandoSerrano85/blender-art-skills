@@ -595,6 +595,7 @@ _PAIRED = ('eye white', 'lash', 'lower lash', 'fold', 'brow', 'crease', 'ear', '
 # A drawn anime face, held only when asked for (face(table='anime')): (low, high, what is said). Heights are from the chin in shares of chin to
 # crown without hair. Andrew DiZenzo's anime-pilot gives them for two characters from two artists (references/from-drawings.md); the room on
 # each side is ours. relief and far_eye are ours, measured on the kit's heads: research_notes/Anime head from cuts.
+# The far eye's limit is provisional: a face reshaped with the view (issue 132) is the cure.
 ANIME = {
     'eyes_up':     (.36, .40, 'the middle of the eyes is {} up the head'),
     'brows_up':    (.47, .53, 'the brows are {} up the head'),
