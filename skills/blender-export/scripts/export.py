@@ -571,8 +571,8 @@ def _look(path, objects, copied, baked, notes, unit):
         lined = [m.name for m in copied if leaving.drawn(m) == 'ink']
         if lined: notes.append(should(f'the outline of the scattered copies ({", ".join(lined[:4])}) is described for none of them: the look file names nodes of objects, not of copies', 'Let the engine outline them'))
         try:
-            look.write(everything, beside, glb=path, quiet=True, baked={o.name for o in baked}, unit=unit)
-            folder, name = os.path.split(os.path.abspath(path)); _claim(folder, name, [os.path.basename(beside)], notes)
+            r = look.write(everything, beside, glb=path, quiet=True, baked={o.name for o in baked}, unit=unit)
+            folder, name = os.path.split(os.path.abspath(path)); _claim(folder, name, [os.path.basename(beside), *r['pictures']], notes)
         except (OSError, ValueError) as e:
             old = f'. The {os.path.basename(beside)} that is there is from before and describes another look: delete it' if os.path.isfile(beside) else ''
             notes.append(should(f'the look file was not written, so an engine has nothing to rebuild the cel look from: {e}{old}', 'Put that right and call toon.look(meshes, path)'))
@@ -843,7 +843,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         vl.objects.active = next(iter(out), None)
         carried = {o.material_slots[i].material.name.removesuffix(' (kept aside)') for o in out if o.type == 'MESH' for i in _used_slots(o.data, [x.material for x in o.material_slots])}
         try:
-            with _staged(path, [look.beside(os.path.abspath(path))] if gltf and _look_due(list(objs), copied) else [], notes) as staged:
+            with _staged(path, [look.beside(os.path.abspath(path)), *look.picture_files(list(objs), look.beside(os.path.abspath(path)))] if gltf and _look_due(list(objs), copied) else [], notes) as staged:
                 if gltf: _gltf(staged, opts, apply_modifiers, compress, instancing)
                 elif ending == '.fbx':
                     with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out)): _fbx(staged, opts, apply_modifiers, unreal, not as_is)

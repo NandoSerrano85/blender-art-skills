@@ -136,6 +136,11 @@ _px.said = 'null or a number over 0'
 
 TEXT, LIST, MAP = _is(str, 'text'), _is(list, 'a list'), _is(dict, 'an object')
 AT, SOFT, SHARE = _rule(-1, 1), _rule(0, 2, above=True), _rule(0, 1)
+def _two(v): return isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v) and 0 <= v[0] < v[1] <= 1
+_two.said = 'two rising numbers from 0 to 1'
+
+
+FACE = {'picture': TEXT, 'texcoord': _rule(0, whole=True), 'size': _rule(0, above=True, whole=True), 'noon': _two, 'node': _follows, 'left': _three, 'forward': _three}
 TOP = {'format': TEXT, 'version': TEXT, 'for': _file, 'view': MAP, 'picture': MAP, 'lights': MAP, 'materials': LIST, 'outlines': LIST, 'not_carried': _words, 'findings': _words}
 PARTS = {'toon': {'at': AT, 'soft': SOFT, 'light': TEXT, 'base_picture': _flag, 'not_carried': _words}, 'ink': {'colour': _colour}, 'file': {}, 'unread': {'why': TEXT}}
 LAYERS = {'cast': {'at': AT, 'soft': SOFT}, 'lift': {'colour': _colour, 'edge': AT, 'soft': SOFT}, 'deep': {'colour': _colour, 'at': AT, 'soft': SOFT}, 'fade': {'colour': _colour, 'from': _rule(), 'to': _rule()},
@@ -186,6 +191,10 @@ def validate(d, glb=None):
         if m['kind'] != 'toon': continue
         if m.get('base_picture') is True: _fields(m, {'shade_multiply': _factors}, where, N)
         else: _fields(m, {'base': _colour, 'shadow': _colour}, where, N)
+        if 'face_map' in m and _fields(m['face_map'], FACE, f'{where} face_map', N):
+            for k in ('left', 'forward'):
+                if abs(math.hypot(*m['face_map'][k]) - 1) > 1e-3: N.append(must(f'wrong in the look file: {where} face_map "{k}" is not of length 1', 'Normalise the direction'))
+            if m['face_map']['texcoord'] > 1: N.append(must(f'wrong in the look file: {where} face_map "texcoord" is {m["face_map"]["texcoord"]}, and the shader reads the first or the second set of UVs', 'Build the face map again with at most one other UV map on the head'))
         for layer, rules in LAYERS.items():
             if layer in m and _fields(m[layer], rules, f'{where} {layer}', N) and layer == 'fade' and m[layer]['from'] == m[layer]['to']:
                 N.append(must(f'wrong in the look file: {where} fade runs "from" {m[layer]["from"]} "to" the same height', 'Leave the fade out'))
@@ -266,6 +275,10 @@ def _against(d, mats, outlines, doc, glb, N):
             elif o['colour'].lower() not in colours: N.append(should(f'the outline of {name} is {o["colour"]} and its ink material {colours[0]}', 'The outline colour is the one to draw'))
     for l in d['lights'].values():
         if l.get('follows') is not None and times[tuple(l['follows'])] != 1: N.append(must(f'the node {"/".join(l["follows"])} that a light follows is not in the .glb once', 'Write the look file again beside this .glb'))
+    for e in mats:
+        f = e.get('face_map') if isinstance(e.get('face_map'), dict) else {}
+        if f.get('bone') and times[tuple(f['node'])] > 1: N.append(should(f'{e["name"]}: the bone {f["bone"]} and a mesh have one path in the .glb, {"/".join(f["node"])}',
+                                                                       'In the engine look the bone up through the skeleton ("skeleton", "bone"), under the name the engine gave it, or name the mesh differently'))
 
 
 def report(path, glb=None):
@@ -305,6 +318,13 @@ def _from(node, i):
         l = l.from_node.inputs[0].links[0]
     if l.from_node.mute: _no(l.from_node, 'is muted')
     return l.from_node, l.from_socket.name
+
+
+def _from_socket(node, i):
+    """The socket that feeds input i, through reroutes."""
+    l = node.inputs[i].links[0]
+    while l.from_node.bl_idname == 'NodeReroute': l = l.from_node.inputs[0].links[0]
+    return l.from_socket
 
 
 def _node(at, i, kind, output=None, **props):
@@ -410,11 +430,11 @@ def _bent(at, i):
     return {'picture': picture.image.name, **({'mask': mask} if mask else {})}
 
 
-def _lit(step, out):
+def _lit(step, out, face=None):
     """Walk back from the value that a step reads to n.L, noting paint and brush, which the file leaves out, and a normal map. Returns the
-    light object."""
+    light object. face: a dict that a face map (face_map.toon) is put into, when the material has one."""
     at, i = step, 0
-    for _ in range(3):
+    for _ in range(4):
         n, o = _from(at, i)
         if n is not None and n.bl_idname == 'ShaderNodeVectorMath': break
         add = _math(at, i, 'ADD'); extra = _math(add, 1, 'MULTIPLY')
@@ -425,6 +445,13 @@ def _lit(step, out):
             out.add('paint'); at, i = add, 0; continue
         sub = _math(extra, 0, 'SUBTRACT'); src, _ = _from(sub, 0)
         kind = {'ShaderNodeAttribute': 'paint', 'ShaderNodeTexNoise': 'brush'}.get(getattr(src, 'bl_idname', ''))
+        if not kind and face is not None and not face and step.id_data and getattr(src, 'bl_idname', '') in ('ShaderNodeMix', 'ShaderNodeMath'):
+            try: face_map = _face_map()                         # the shade a face map draws, over n.L
+            except ImportError: _no(add, 'draws a face map, and face_map.py of blender-cel-shading, which reads it, is not on the path')
+            mat = next(m for m in __import__('bpy').data.materials if m.node_tree == step.id_data)
+            got = face_map.read(mat, _from_socket(at, i))
+            if got is None: _no(add, 'draws a face map that is not wired as face_map.toon wires it')
+            face.update(got); at, i = add, 0; continue
         if not kind: _no(add, 'adds something to the light that the kit does not')
         _fixed(extra, 1, 2.0 if kind == 'paint' else 0.5); _fixed(sub, 1, 0.5); out.add(kind); at, i = add, 0
     dot = _node(at, i, 'VectorMath', 'Value', operation='DOT_PRODUCT')
@@ -552,7 +579,9 @@ def read_toon(mat, objects=()):
         tone, at_, soft = _step(f, 0); casting = f
     elif f.bl_idname == 'ShaderNodeMapRange': tone, at_, soft = _step(base, 0)
     else: _no(base, 'its factor is not a tone of the kit')
-    lamp = _lit(tone, left); lit = _from(tone, 0)
+    face = {}
+    lamp = _lit(tone, left, face); lit = _from(tone, 0)
+    if face: e['face_map'] = face
     dot = lit[0]
     while dot.bl_idname == 'ShaderNodeMath': dot = _from(dot, 0)[0]          # paint and brush are added to n.L
     bumps = _bent(dot, 0); bent = _from(dot, 0) if bumps else None
@@ -913,7 +942,13 @@ def _animated(idblock):
     actions = [ad.action] if ad.action else []
     actions += [s.action for t in ad.nla_tracks if not t.mute for s in t.strips if s.action and not s.mute]
     paths = [c.data_path for a in actions for layer in a.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves]
-    def kit(d): return d.driver.expression == 'v' and len(d.driver.variables) == 1 and d.driver.variables[0].targets[0].data_path.startswith('matrix_world[2]')
+    import bpy
+    axes = {m.get('face_map_axes') for m in bpy.data.materials if m.node_tree == idblock} if isinstance(idblock, bpy.types.NodeTree) else set()
+    def kit(d):                                             # toon.light's, and the head's axes of face_map.toon
+        if len(d.driver.variables) != 1: return False
+        t = d.driver.variables[0].targets[0]
+        if d.driver.expression in ('v', '1.0 * v') and t.data_path.startswith('matrix_world[2]'): return True
+        return d.driver.expression in ('1.0 * v', '-1.0 * v') and t.id in axes and re.match(r'matrix_world\[[012]\]', t.data_path)
     return paths + [d.data_path for d in ad.drivers if not d.mute and not kit(d)]
 
 
@@ -1101,6 +1136,39 @@ def _findings(objects, entries, mats, doc, paths, scene, depsgraph, casting):
     return out
 
 
+def _face_map():
+    """face_map.py, which only blender-cel-shading holds: a material that has one was made by it."""
+    import importlib
+    return importlib.import_module('face_map')
+
+
+def _face(got, doc, paths, worn):
+    """The face_map field of an entry: the picture (write() puts it beside the look file and gives its file name), its numbers, and the two
+    axes the sun is taken in, given in the axes of the node they turn with."""
+    ax = got['axes']; turn = ax.matrix_world.to_3x3().normalized(); left, forward = turn.col[0], -turn.col[1]
+    parent = ax.parent; name = None
+    if parent is not None: name = ax.parent_bone if ax.parent_type == 'BONE' else parent.name
+    on_bone = parent is not None and ax.parent_type == 'BONE'
+    import bpy
+    rigs = {o.name for o in bpy.data.objects if o.type == 'ARMATURE'}
+    own = lambda q: next((x for x in reversed(q[:-1]) if x in rigs), None) == parent.name      # the nearest rig above: two have a head bone, and one may hang on the other
+    node = next((q for q in paths if name and q[-1] == name and (not on_bone or own(q))), None) if doc else None
+    if node is None:
+        way = [_round3(_yup(v)) for v in (left, forward)]
+    elif ax.parent_type == 'BONE':                          # a joint keeps the bone's own axes
+        bone = parent.matrix_world @ parent.pose.bones[ax.parent_bone].matrix
+        inv = bone.to_3x3().normalized().inverted(); way = [_round3(inv @ v) for v in (left, forward)]
+    else:
+        inv = parent.matrix_world.to_3x3().normalized().inverted(); way = [_round3(_yup(inv @ v)) for v in (left, forward)]
+    uv = 0
+    if doc:
+        import bpy
+        o = next((bpy.data.objects[n] for n in sorted(worn) if n in bpy.data.objects and got['uv'] in bpy.data.objects[n].data.uv_layers), None)
+        if o: uv = o.data.uv_layers.find(got['uv'])
+    bone = {'bone': name, 'skeleton': node[:node.index(parent.name) + 1]} if node and on_bone else {}      # node is then the bone's joint: an engine asks the skeleton for it
+    return {'picture': got['image'].name, 'texcoord': uv, 'size': got['size'], 'noon': list(_face_map().NOON), 'node': node, **bone, 'left': way[0], 'forward': way[1]}
+
+
 def build(objects, glb=None, baked=(), unit=1.0):
     """The look of these objects as the dictionary that write() saves. glb: the .glb they were exported to; with it the entries are those of
     the file's materials, with the parts that use them, and node paths are the file's.
@@ -1155,6 +1223,8 @@ def build(objects, glb=None, baked=(), unit=1.0):
         else:
             line = _outline(o, scene, depsgraph)
             if line: line.pop('ink', None); outlines.append({'node': _chain(o), **line})
+    for e in entries:
+        if 'face_map' in e: e['face_map'] = _face(e['face_map'], doc, paths, {p['node'][-1] for p in e['parts']} or {o.name for o in objects if any(s.material == mats.get(e['name']) for s in o.material_slots)})
     for e in entries: left.update(e.get('not_carried', ())); 'strength' in e and left.add('strength')
     for line in outlines:
         if 'width_m' in line: line['width_m'] = round(line['width_m'] * unit, 6)
@@ -1176,13 +1246,32 @@ def build(objects, glb=None, baked=(), unit=1.0):
             'findings': _findings(objects, entries, mats, doc, paths, scene, depsgraph, casting)}
 
 
+def _stem(path): return os.path.basename(path)[:-len('.look.json')] if path.endswith('.look.json') else os.path.splitext(os.path.basename(path))[0]
+
+
+def picture_files(objects, path):
+    """The pictures that write(objects, path) puts beside the look file, as paths."""
+    images = {s.material['face_map_picture'] for o in objects if o.type == 'MESH' for s in o.material_slots if s.material and s.material.get('face_map_picture')}
+    return [os.path.join(os.path.dirname(os.path.abspath(path)), f'{_stem(path)}.' + re.sub(r'\W+', '_', i.name) + '.png') for i in sorted(images, key=lambda i: i.name)]
+
+
 def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
     """Write the look of these objects to `path` and check it: returns report(path, glb) with 'path'. glb: the .glb beside it; left out, the
     file of the same name (fish.look.json: fish.glb) is read when it is there. A file at `path` is written over, whole or not at all."""
     if glb is None:
         stem = path[:-len('.look.json')] if path.endswith('.look.json') else os.path.splitext(path)[0]
         glb = next((stem + x for x in ('.glb', '.gltf') if os.path.isfile(stem + x)), None)
-    text = json.dumps(build(objects, glb, baked, unit), indent=1, ensure_ascii=False, allow_nan=False) + '\n'
+    d = build(objects, glb, baked, unit)
+    pictures = {}
+    for e in d['materials']:
+        if 'face_map' not in e: continue
+        import bpy
+        img = bpy.data.images[e['face_map']['picture']]
+        stem = _stem(path)
+        safe = re.sub(r'\W+', '_', img.name); data = _face_map().engine_png(img); file, n = f'{stem}.{safe}.png', 1
+        while pictures.get(file, data) != data: n += 1; file = f'{stem}.{safe}_{n}.png'                  # two names that differ only in signs
+        e['face_map']['picture'] = file; pictures[file] = data
+    text = json.dumps(d, indent=1, ensure_ascii=False, allow_nan=False) + '\n'
     part = path + '.part'
     if os.path.isfile(path):
         try: load(path)
@@ -1191,9 +1280,15 @@ def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(part, 'w', encoding='utf-8') as f: f.write(text)
         os.replace(part, path)
+        for file, data in pictures.items():
+            with open(os.path.join(os.path.dirname(os.path.abspath(path)), file), 'wb') as f: f.write(data)
     except OSError as e:
         if os.path.isfile(part): os.remove(part)
         raise OSError(f'the look file could not be written to {path}: {e.strerror or e}') from e
-    r = report(path, glb); r['path'] = path
+    r = report(path, glb); r['path'] = path; r['pictures'] = list(pictures)
+    for file in pictures:
+        if re.search(r'_\d+\.png$', file) and file[:file.rindex('_')] + '.png' in pictures:
+            r['notes'].append(should(f'two face map pictures have one file name in all but signs, and one is written as {file}: picture_ends in the .glb does not fit it', 'Build that face map with a name of its own (face_map.build(head, name=...))'))
+    finding.about(r['notes'], check='look.write')
     if not quiet: print(f'{path}: {len(r["materials"])} materials, {r["outlines"]} outlines'); finding.show(r['notes'], '  ')
     return r
