@@ -9,7 +9,7 @@ motion.export_gltf, motion.export_fbx and blender-export write them, and rig_che
 import contextlib, json, math, os, re, struct
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'gamedata.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 from finding import about, must, note, should
 
 FORMAT = 'blender-art-skills events'
@@ -17,7 +17,7 @@ FORMAT = 'blender-art-skills events'
 KIT = {'socket', 'clip', 'order', 'joints', 'kit figure', 'hand poses', 'ink', 'ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper', 'outline', 'intake_saved_by', 'nature', 'made_as', 'shade',
        'lowpoly', 'hero', 'hero asset', 'hero files', 'hero target', 'parts', 'wrapper', 'studio', 'cycles', 'fourlegs'}
 # of those, the names nobody types by chance: a clean figure of the kit carries them, and an export of one has nothing to say about them
-MARKS = {'socket', 'clip', 'kit figure', 'ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper', 'intake_saved_by', 'made_as', 'fourlegs', 'hand poses', 'hero asset', 'hero files', 'hero target'}
+MARKS = {'socket', 'clip', 'order', 'joints', 'kit figure', 'hand poses', 'ink', 'ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper', 'cycles', 'fourlegs', 'intake_saved_by', 'made_as', 'hero asset', 'hero files', 'hero target'}
 TURN = Matrix.Rotation(math.pi / 2, 4, 'X')          # a node under a bone keeps Blender's axes in an FBX (Z up): turned so that it has the file's
 
 
@@ -40,12 +40,20 @@ def sockets(rig, scene=None):
     return [o for o in (scene or bpy.context.scene).objects if o.type == 'EMPTY' and o.parent == rig and o.parent_type == 'BONE' and o.instance_type == 'NONE']
 
 
-def socket(rig, bone, name, at=None, turn=(0, 0, 0)):
+def _numbers(v):
+    """Is it a row of finite numbers?"""
+    try: return all(math.isfinite(x) for x in v)
+    except TypeError: return False
+
+
+def socket(rig, bone, name, at=None, turn=(0, 0, 0), like=None):
     """An attachment point: an empty on a bone, exported as a node under that joint, where an engine hangs a sword or starts an effect.
-    at: a point in the rig's own space with the skeleton at rest, the space the bones were drawn in (m.rig, and what hands.grip answers);
+    at: a point in the rig's own space with the skeleton at rest, the space the bones were drawn in (m.rig);
     left out, the head of the bone. turn: degrees about the rig's x, y, z, or a Quaternion or 3x3 Matrix; at (0, 0, 0) the socket's axes are the
     rig's, so a thing modelled upright at the origin sits upright in it (.glb and .fbx). On an evenly scaled rig the socket has no scale of
     its own; with an uneven scale it takes some of it, so apply that first.
+    like: an object that sits in the hand (or wherever) as it should in the game: the socket goes where it is, turned as it is, in the pose the
+    rig is in. Instead of at= and turn=.
     Calling it again with the same name moves the socket."""
     if rig.type != 'ARMATURE': raise ValueError(f'socket: {rig.name} is not a rig')
     b = rig.data.bones.get(bone)
@@ -53,10 +61,17 @@ def socket(rig, bone, name, at=None, turn=(0, 0, 0)):
     if not name or name in rig.data.bones or name == rig.name: raise ValueError(f'socket: {name!r} is empty or already the name of the rig or of a bone, and the file would hold two nodes of that name')
     scene = bpy.context.scene
     # worked out before anything is made, so that a wrong at= or turn= leaves no half-made socket behind
-    point = Vector(b.head_local if at is None else at)
-    if len(point) != 3: raise ValueError(f'socket: at= is a point (x, y, z), not {at!r}')
-    turned = turn.to_quaternion() if isinstance(turn, Matrix) else turn if hasattr(turn, 'to_matrix') else Euler([math.radians(a) for a in turn]).to_quaternion()
     bpy.context.view_layer.update()
+    if like is not None:                                    # where the thing is against its bone now, carried back to the rest pose
+        if at is not None or tuple(turn) != (0, 0, 0): raise ValueError('socket: give like= or at= and turn=, not both')
+        M = b.matrix_local @ rig.pose.bones[bone].matrix.inverted() @ rig.matrix_world.inverted() @ like.matrix_world
+        at, turn = M.translation, M.to_quaternion()
+    point = Vector(b.head_local if at is None else at) if at is None or _numbers(at) else None
+    if point is None or len(point) != 3: raise ValueError(f'socket: at= is a point (x, y, z), not {at!r}')
+    if isinstance(turn, (Matrix, Euler)): turned = turn.to_quaternion()
+    elif isinstance(turn, Quaternion): turned = turn
+    elif _numbers(turn) and len(turn) == 3: turned = Euler([math.radians(a) for a in turn]).to_quaternion()
+    else: raise ValueError(f'socket: turn= is degrees about x, y and z, a Quaternion, an Euler or a 3x3 Matrix, not {turn!r}')
     world = rig.matrix_world; want = Matrix.LocRotScale(world @ point, world.to_quaternion() @ turned, (1, 1, 1))
     o = next((x for x in sockets(rig) if wanted(x) == name), None)
     if o is None:
@@ -100,7 +115,7 @@ def of_clip(act, zero, rate):
     return [(k.name, (k.frame - zero) / rate, k.frame) for k in act.pose_markers]
 
 
-def write_events(path, clips, spans=None):
+def write_events(path, clips, spans=None, base=1.0):
     """Write the events file beside an exported file. clips: {name of the clip in the file: (length in seconds, [(name, seconds, frame)])},
     the seconds counted from the clip's first frame. spans: {name: (first, last second)} as spans_gltf reads them from the written file: the
     times are put on the file's own clock, which starts where the file starts the clip and runs as fast (Blender writes 29.97 a second 0.2 %
@@ -111,8 +126,10 @@ def write_events(path, clips, spans=None):
         inside, outside = timed(found, length)
         if outside: notes.append(must(f'an event lies outside its clip and is not written: {", ".join(f"{n} on frame {f}" for n, f in outside[:4])} in {clip}, which is {length:.3g} s long',
                                       'Move the marker into the frames of the clip, or make the clip longer'))
-        if spans and clip in spans and alike(spans[clip][1] - spans[clip][0], length):
+        if spans and clip in spans and (spans[clip][1] > spans[clip][0] or not length):
             first, last = spans[clip]; pace = (last - first) / length if length else 1.0
+            if inside and not alike(last - first, length): notes.append(should(f'the clip {clip} is {last - first:.4g} s long in the file and {length:.4g} s in Blender: its events are put on the file\'s time, as its keys are',
+                                      f'Set a frame rate with a base of 1 or 1.001: Blender\'s glTF writer gets the length wrong with the base {base:.4g}' if abs(base - 1) > .002 else 'Check the frame range of the clip'))
             inside, length = [(n, round(first + t * pace, 6)) for n, t in inside], last
         if inside: table[clip] = {'length': round(length, 6), 'events': [{'name': n, 'time': t} for n, t in inside]}
     there = _load(to); ours = there is not None and there.get('file') == os.path.basename(path)
@@ -218,6 +235,30 @@ def _same(found, sent):
     return found == sent
 
 
+# ------------------------------------------------------------------ an empty in an FBX
+def driven(o):
+    """Is it moved by a driver or a constraint of its own?"""
+    return any(c.enabled for c in o.constraints) or bool(o.animation_data and o.animation_data.drivers)
+
+
+@contextlib.contextmanager
+def turned(empties):
+    """For as long as it runs, each empty is a quarter turn further about its own X, which gives it the axes of an FBX file (Y up) when its
+    parent keeps Blender's; what hangs on it stays where it is. Put back afterwards. The turn is made in the empty's parent inverse, so it holds
+    for as long as the empty itself does not turn."""
+    done = []
+    try:
+        bpy.context.view_layer.update()
+        for o in empties:
+            for x in (o, *o.children): done.append((x, x.matrix_parent_inverse.copy()))
+            basis = o.matrix_basis.copy()
+            o.matrix_parent_inverse = o.matrix_parent_inverse @ basis @ TURN @ basis.inverted()
+            for c in o.children: c.matrix_parent_inverse = TURN.inverted() @ c.matrix_parent_inverse
+        yield
+    finally:
+        for o, was in reversed(done): o.matrix_parent_inverse = was
+
+
 # ------------------------------------------------------------------ what a character export takes along
 class Carried:
     """The sockets, events and chosen properties of one character, and what of the scene stays behind. Used by motion's two exports."""
@@ -244,11 +285,14 @@ class Carried:
             else:
                 self.sockets.append(o)
                 ad = o.animation_data
+                if driven(o): self.notes.append(should(f'the socket {name} is moved by a driver or a constraint, which no file holds: a .glb has it where it stands now, and an .fbx may also have it turned', 'Animate the bone it sits on, and take the driver or constraint off the socket'))
                 if ad and (ad.action or ad.nla_tracks): self.notes.append(should(f'the keys of the empty {name} are not written, nor their markers: a socket goes out where it stands now', 'Animate the bone it sits on, or hang a bone of its own under it'))
         kept = set(self.meshes) | set(every)
         for o in sorted({c for top in [*([rig] if rig else []), *self.meshes] for c in top.children_recursive}, key=lambda o: o.name):
             if o in kept or o.name not in bpy.context.scene.objects: continue
-            if o.type == 'EMPTY': self.notes.append(should(f'the empty {o.name} is not in the file: it is not on a bone of a rig', 'If it is an attachment point, make it one with motion.socket' if rig else 'export.prop of blender-export takes empties along'))
+            if o.type == 'EMPTY' and o.name.split('.')[0] == 'grip' and o.parent != rig: self.notes.append(note(f'the empty {o.name} marks where a hand holds {o.parent.name if o.parent else "a thing"} and is not in the file'))
+            elif o.type in ('LIGHT', 'CAMERA') and rig: self.notes.append(note(f'the {o.type.lower()} {o.name} hangs on {rig.name} and is not in the file: an export of a character writes neither', 'Put it on a socket in the engine, or write the scene (export.scene)'))
+            elif o.type == 'EMPTY': self.notes.append(should(f'the empty {o.name} is not in the file: it is not on a bone of a rig', 'If it is an attachment point, make it one with motion.socket' if rig else 'export.prop of blender-export takes empties along'))
             elif o.type == 'MESH' and rig: self.notes.append(note(f'the mesh {o.name} hangs on {rig.name} and is not in the file: it has no Armature modifier and was not named in meshes=', 'Bind it (motion.bind), or export it by itself to hang on a socket'))
         for o in bpy.context.scene.objects if rig else ():
             if o.type == 'EMPTY' and o not in kept and o.parent != rig and any(getattr(c, 'target', None) == rig and getattr(c, 'subtarget', '') for c in o.constraints):
@@ -259,7 +303,9 @@ class Carried:
         clash = [sorted(v) for v in alike_names.values() if len(v) > 1 and any(self.names[o] in v for o in self.sockets)]
         if clash: self.notes.append(should(f'names that an engine can take for one ({"; ".join(" and ".join(c) for c in clash[:3])}): Godot writes a dot as _', 'Give the socket a name of its own'))
 
-    def name(self, o): return self.names.get(o) or wanted(o)
+    def name(self, o):
+        name = self.names.get(o) or wanted(o)
+        return f'{o.name}_L_{o.library.name}' if self.fbx and o.library else name          # what Blender's FBX exporter calls a linked object
 
     @property
     def things(self): return ([self.rig] if self.rig else []) + self.meshes + self.sockets
@@ -268,7 +314,7 @@ class Carried:
         own_names = set()
         for o in self.things:
             left = [k for k in own(o) if k not in self.props]
-            own_names.update(k for k in o.keys() if k in KIT - MARKS and k not in self.props and not (k == 'order' and o == self.rig))          # order: motion.rig's own list
+            own_names.update(k for k in o.keys() if k in KIT - MARKS and k not in self.props)
             if left: self.notes.append(note(f'the custom propert{"y" if len(left) == 1 else "ies"} {", ".join(left[:5])}{f" and {len(left) - 5} more" if len(left) > 5 else ""} of {self.name(o)} {"is" if len(left) == 1 else "are"} not in the file', 'Name what the game needs in props='))
         if own_names: self.notes.append(note(f'also not in the file, under names the kit uses for itself: {", ".join(sorted(own_names))}', 'If one is yours, name it in props='))
         for k in self.props:
@@ -281,7 +327,7 @@ class Carried:
     def ready(self):
         """For the time of an export: every socket can be selected, carries the name that was asked for and stands still; for an FBX it is also
         turned a quarter about its X, so that in the file its axes are the file's. Everything is put back."""
-        shown, renamed, still, turned = [], [], [], []
+        shown, renamed, still = [], [], []
         try:
             for o in self.sockets:
                 shown.append((o, o.hide_get(), o.hide_viewport, o.hide_select)); o.hide_select = False; o.hide_viewport = False; o.hide_set(False)
@@ -294,18 +340,13 @@ class Carried:
             self.hidden = {o for o in self.sockets if not o.visible_get()}          # still unseen: its collection is hidden
             for o in self.sockets:
                 name = self.name(o)
-                if o.name == name: continue
+                if o.name == name or o.library: continue          # a linked object cannot be renamed
                 other = bpy.data.objects.get(name)
                 if other: renamed.append((other, other.name)); other.name = f'{name} (kept aside)'
                 renamed.append((o, o.name)); o.name = name
-            for o in self.sockets if self.fbx else ():
-                for x in (o, *o.children): turned.append((x, x.matrix_parent_inverse.copy()))
-                basis = o.matrix_basis.copy()
-                o.matrix_parent_inverse = o.matrix_parent_inverse @ basis @ TURN @ basis.inverted()
-                for c in o.children: c.matrix_parent_inverse = TURN.inverted() @ c.matrix_parent_inverse          # what hangs on it stays where it was
-            yield
+            with turned(self.sockets if self.fbx else ()):
+                yield
         finally:
-            for o, was in reversed(turned): o.matrix_parent_inverse = was
             for o, name in reversed(renamed): o.name = name
             for ad, action, slot, tracks in still:
                 ad.action = action
@@ -321,8 +362,9 @@ class Carried:
             if held: out[self.name(o)] = held
         return out
 
-    def check(self, r, clips, gltf=True):
-        """What was to be in the file and is not: the findings, from the report of the file. clips: {name in the file: (length, events)}."""
+    def check(self, r, clips, gltf=True, closed=None):
+        """What was to be in the file and is not: the findings, from the report of the file. clips: {name in the file: (length, events)}. closed:
+        {name: does it end on its first pose}, for a format whose report does not say."""
         out = []
         for o in self.sockets:
             name = self.name(o)
@@ -338,10 +380,10 @@ class Carried:
             if not found: continue
             seconds = r['animations'].get(clip) if gltf else r['lengths'].get(clip) if clip in r['animations'] else None
             if seconds is None: out.append(must(f'the clip {clip} has events and is not in the file', 'Export the clip, or take its markers away'))
-            elif not alike(seconds - (r['starts'][clip] if gltf else 0), length): out.append(should(f'the clip {clip} is {seconds:.4g} s long in the file and {length:.4g} s in Blender: its events may be at the wrong times', 'Check the frame range of the clip'))
+            elif not gltf and not alike(seconds, length): out.append(should(f'the clip {clip} is {seconds:.4g} s long in the file and {length:.4g} s in Blender: its events may be at the wrong times', 'Check the frame range of the clip'))
             inside = timed(found, length)[0]
             twice = sorted({n for n, t in inside if t < 1e-6} & {n for n, t in inside if abs(t - length) < 1e-6})
-            if twice and gltf and r['closed'].get(clip): out.append(note(f'{", ".join(twice[:4])} is on the first and the last frame of {clip}, which closes: played as a loop it is heard twice at the turn', 'Keep the one on the first frame'))
+            if twice and (r['closed'] if gltf else closed or {}).get(clip): out.append(note(f'{", ".join(twice[:4])} is on the first and the last frame of {clip}, which closes: played as a loop it is heard twice at the turn', 'Keep the one on the first frame'))
         return about(out, self.rig.name if self.rig else '', 'gamedata.check')
 
 
@@ -359,7 +401,7 @@ def patch_gltf(path, values, still=()):
         channels = [c for c in a['channels'] if c['target'].get('node') not in held]
         used = sorted({c['sampler'] for c in channels})
         for c in channels: c['sampler'] = used.index(c['sampler'])
-        a['channels'], a['samplers'] = channels, [a['samplers'][i] for i in used]
+        a['channels'], a['samplers'] = channels, [a['samplers'][i] for i in used]          # their accessors and bytes stay behind, unused: valid, and a few hundred bytes
     if moving:
         doc['animations'] = [a for a in doc['animations'] if a['channels']]
         if not doc['animations']: del doc['animations']

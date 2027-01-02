@@ -247,18 +247,35 @@ def _():
                 expect(a < .5, f'{os.path.basename(f)}, {name}: turned {a:.2f} degrees from where it was')
 
 
+@case('read back in Godot, a blade on the socket of a crate that moves stands upright, from a .glb and from an .fbx', needs='godot', slow=True)
+def _():
+    c, e = crate(); c.keyframe_insert('location', frame=11); c.location.x = 2; c.keyframe_insert('location', frame=31); d = folder('crate_godot')
+    files = [os.path.join(d, n) for n in ('crate.glb', 'crate.fbx')]
+    for f in files: bpy.context.scene.frame_set(11); export.prop(c, f)
+    proj = project([*files, os.path.join(HERE, 'socket_godot.gd')], 10)
+    for f in files:
+        said, all_of_it = ran(proj, 'socket_godot.gd', os.path.basename(f), '0')
+        got = json.loads(said.partition('RESULT ')[2].splitlines()[0])['at'][0]['socket_lid']
+        up = [t - o for t, o in zip(got['tip'], got['origin'])]
+        expect(max(abs(u - w) for u, w in zip(up, (0, 1, 0))) < 1e-3, f'{os.path.basename(f)}: the blade points {up}: {all_of_it}')
+
+
 @case('the script that the page gives for Godot hangs the sword and fires the events, also over the turn of a loop', needs='godot', slow=True)
 def _():
     reset(); rig, box, walk = character(); sockets(rig); m.event(walk, 'start', 11); m.event(walk, 'step', 17)
+    swing = m.clip(rig, 'swing'); m.pose(rig, 'hand.R', {1: (0, 0, 0), 11: (0, 70, 0)}); m.event(swing, 'draw', 1); m.event(swing, 'hit', 11)
     fox = out('fox.glb'); m.export_gltf(fox, rig)
     reset(); bpy.ops.mesh.primitive_cube_add(size=.1); blade = bpy.context.object; sword = out('sword.glb'); export.prop(blade, sword)
     with open(PAGE, encoding='utf-8') as f: code = re.search(r'```gdscript\n(.*?)```', f.read(), re.S).group(1)
     with open(out('hero.gd'), 'w') as f: f.write(code)
     proj = project([fox, sword, gamedata.beside(fox), out('hero.gd'), os.path.join(HERE, 'sword_godot.gd')], 24)
     said, all_of_it = ran(proj, 'sword_godot.gd')
-    heard = [l.split()[1] for l in said.splitlines() if l.startswith('EVENT ')]
+    lines = [l for l in said.partition('BEGIN')[2].splitlines() if l.startswith(('EVENT ', 'THEN'))]; cut = lines.index('THEN') if 'THEN' in lines else len(lines)
+    heard = [l.split()[1] for l in lines[:cut]]
     # 24 steps of 0.09 s through a clip of 1 s: start at 0, 1 and 2 s, step at 0.25 and 1.25 s
     expect(heard == ['start', 'step', 'start', 'step', 'start'], f'{heard}: {all_of_it}')
+    expect([l.split()[1] for l in lines[cut + 1:]] == ['draw', 'hit'], f'a clip that ends sounds its last frame too: {lines}: {all_of_it}')
+    expect('no current animation' not in all_of_it, all_of_it)
     expect('HUNG 1' in said, f'the sword hangs on the socket: {all_of_it}')
 
 
@@ -462,6 +479,152 @@ def _():
     expect(any('property on of root is in the scene and not in the file' in n for n in told) and any('property share of root is 0.5 in the file' in n for n in told), f'{told}')
 
 
+QUARTER = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))      # a quarter turn about X, written out
+
+
+@case('what a scene or prop export writes to .fbx has the axes of the file, also on a thing that moves; one that moves by itself is named')
+def _():
+    for moves, target in ((False, None), (True, None), (False, 'unreal')):
+        c, e = crate(); d = folder('axes_prop'); path = os.path.join(d, 'c.fbx')
+        bpy.ops.mesh.primitive_cube_add(size=.1, location=(0, 0, 2)); tip = bpy.context.object; tip.name = 'tip'; bpy.context.view_layer.update()
+        tip.parent = e; tip.matrix_parent_inverse = e.matrix_world.inverted()
+        if moves: c.keyframe_insert('location', frame=11); c.location.x = 2; c.keyframe_insert('location', frame=31)
+        bpy.context.scene.frame_set(11); before = [o.matrix_world.copy() for o in (e, tip)]
+        export.prop(c, path, **({'target': target} if target else {})); bpy.context.view_layer.update()
+        for o, was in zip((e, tip), before): expect(max(abs(x) for row in o.matrix_world - was for x in row) < 1e-5, f'{o.name} moved in the scene')
+        reset(); bpy.ops.import_scene.fbx(filepath=path); bpy.context.scene.frame_set(11); bpy.context.view_layer.update()
+        got = bpy.data.objects['socket_lid'].matrix_world
+        want = before[0] @ QUARTER          # the file's axes, as Blender's importer reads them
+        _, a = apart(got, want); expect(a < .1, f'moves={moves}, target={target}: {a:.1f} degrees')
+    c, e = crate(); e.keyframe_insert('location', frame=11); e.location.x = 1; e.keyframe_insert('location', frame=31); c.keyframe_insert('location', frame=11); c.keyframe_insert('location', frame=31)
+    r = export.prop(c, os.path.join(folder('axes_prop'), 'k.fbx')); expect(says(r, 'socket_lid moves by itself', severity='should fix'), f'{r["notes"]}')
+
+
+@case('a socket with like= stands where the thing it copies is held, in a pose')
+def _():
+    reset(); rig, box, walk = character(scale=.5, move=(2, -1, .25), turn=1.1); bpy.context.scene.frame_set(23)
+    bpy.ops.mesh.primitive_cube_add(size=.1, location=(.4, .3, .9), rotation=(.3, .5, .7)); held = bpy.context.object; bpy.context.view_layer.update()
+    s = m.socket(rig, 'hand.R', 'socket_hand.R', like=held); bpy.context.view_layer.update()
+    d, a = apart(s.matrix_world, held.matrix_world.normalized()); expect(d < 1e-5 and a < .05, f'{d} m, {a} degrees')
+    again = m.socket(rig, 'hand.L', 'socket_hand.R', at=(.4, 0, .6)); expect(again == s and s.parent_bone == 'hand.L', f'the same name moves it to another bone: {s.parent_bone}')
+    for b in rig.pose.bones: b.matrix_basis = Matrix()
+    rig.animation_data.action = None; bpy.context.view_layer.update()
+    q = m.socket(rig, 'hand.L', 'socket_hand.R', turn=Euler((math.radians(90), 0, 0))); near((q.matrix_world.to_3x3() @ Vector((0, 0, 1))).angle(rig.matrix_world.to_3x3() @ Vector((0, -1, 0))), 0, 1e-4, 'an Euler turns it')
+    for bad in (dict(like=held, at=(0, 0, 0)), dict(turn=5), dict(at=(float('nan'), 0, 0))):
+        try: m.socket(rig, 'hand.R', 'y', **bad)
+        except ValueError as x: expect('socket:' in str(x), str(x))
+        else: expect(False, f'{bad} must say so')
+
+
+@case('a socket that a driver or a constraint moves, a light or a camera on a bone, and the grip of a held prop are each named')
+def _():
+    reset(); rig, box, walk = character(); R, L = sockets(rig)
+    R.driver_add('location', 0).driver.expression = '0.1'; L.constraints.new('TRACK_TO').target = box
+    for name, data in (('torch', bpy.data.lights.new('torch', 'POINT')), ('eye', bpy.data.cameras.new('eye'))):
+        o = bpy.data.objects.new(name, data); bpy.context.scene.collection.objects.link(o); o.parent, o.parent_type, o.parent_bone = rig, 'BONE', 'hand.R'
+    grip = bpy.data.objects.new('grip', None); bpy.context.scene.collection.objects.link(grip); grip.parent = box
+    r = m.export_gltf(out('driven.glb'), rig)
+    for name in ('socket_hand.R', 'socket_hand.L'): expect(says(r, name, 'driver or a constraint', severity='should fix'), f'{name}: {r["notes"]}')
+    expect(says(r, 'light torch', 'not in the file', severity='note') and says(r, 'camera eye', severity='note') and 'torch' not in r['sockets'], f'{r["notes"]}')
+    expect(says(r, 'empty grip marks', severity='note') and not says(r, 'empty grip', 'motion.socket', severity='should fix'), f'{r["notes"]}')
+
+
+@case('keys of a socket in a slot of the rig\'s own action are not a take of the .fbx')
+def _():
+    reset(); rig, box, walk = character(); R, L = sockets(rig)
+    R.animation_data_create(); R.animation_data.action = walk; R.animation_data.action_slot = walk.slots.new('OBJECT', R.name)
+    R.keyframe_insert('location', frame=11); R.location.x += .1; R.keyframe_insert('location', frame=35)
+    g, f = both(rig); expect(list(f['animations']) == ['hero|walk'] and list(g['animations']) == ['walk'], f'{f["animations"]}, {g["animations"]}')
+    expect(R.animation_data.action == walk and len([c for l in walk.layers for s in l.strips for bag in s.channelbags for c in bag.fcurves if c.data_path.startswith('no such')]) == 0, 'the action is as it was')
+
+
+@case('a rig linked from another file: the .fbx report knows the names the exporter gives')
+def _():
+    reset(); rig, box, walk = character(); sockets(rig); lib = os.path.join(folder('linked'), 'lib.blend')
+    group = bpy.data.collections.new('hero'); bpy.context.scene.collection.children.link(group)
+    for o in bpy.context.scene.objects: group.objects.link(o)
+    bpy.data.libraries.write(lib, {group})
+    reset()
+    with bpy.data.libraries.load(lib, link=True) as (there, here): here.collections = ['hero']
+    for o in here.collections[0].objects: bpy.context.scene.collection.objects.link(o)
+    bpy.context.view_layer.update(); linked = next(o for o in bpy.context.scene.objects if o.type == 'ARMATURE'); meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    r = m.export_fbx(out('linked.fbx'), linked, meshes); expect(not says(r, 'is in the scene and not in the file') and len(r['sockets']) == 2, f'{r["sockets"]}: {findings(r)}')
+
+
+@case('what is cut out of a written .glb leaves it whole: other clips keep their curves, and no empty list stays')
+def _():
+    reset(); rig, box, walk = character(); R, L = sockets(rig)
+    wig = bpy.data.actions.new('wig'); R.animation_data_create(); t = R.animation_data.nla_tracks.new(); R.animation_data.action = wig
+    R.keyframe_insert('location', frame=1); R.location.x += .1; R.keyframe_insert('location', frame=20); R.animation_data.action = None; t.strips.new('wig', 1, wig)
+    plain_path, path = out('whole.glb'), out('cut.glb'); m.export_gltf(path, rig); doc = gltf_json(path)
+    expect([a['name'] for a in doc['animations']] == ['walk'], f'{[a["name"] for a in doc["animations"]]}')
+    for a in doc['animations']:
+        expect(sorted({c['sampler'] for c in a['channels']}) == list(range(len(a['samplers']))), 'each sampler has its channel')
+        for c in a['channels']:
+            kind = doc['accessors'][a['samplers'][c['sampler']]['output']]['type']
+            expect(kind == ('VEC4' if c['target']['path'] == 'rotation' else 'VEC3'), f'{c["target"]["path"]} is tied to {kind}')
+    # whatever order the writer chose: here the empty's channel comes first, so every sampler after it moves up one
+    doc = {'nodes': [{'name': 'socket_x'}, {'name': 'door'}], 'animations': [{'name': 'a', 'samplers': [{'input': 0, 'output': 1}, {'input': 0, 'output': 2}],
+           'channels': [{'sampler': 0, 'target': {'node': 0, 'path': 'translation'}}, {'sampler': 1, 'target': {'node': 1, 'path': 'rotation'}}]}]}
+    hand = out('hand.gltf'); json.dump(doc, open(hand, 'w')); gamedata.patch_gltf(hand, {}, {'socket_x'}); left = json.load(open(hand))['animations'][0]
+    expect(left['samplers'] == [{'input': 0, 'output': 2}] and left['channels'][0]['sampler'] == 0, f'{left}')
+    # lights and cameras of a file are nodes without a mesh, and no sockets
+    seen = {'animations': {}, 'notes': []}; gamedata.found_gltf(seen, {'nodes': [{'name': 'eye', 'camera': 0}, {'name': 'lamp', 'extensions': {'KHR_lights_punctual': {'light': 0}}}, {'name': 'socket_x'}]}, hand)
+    expect(list(seen['sockets']) == ['socket_x'], f'{seen["sockets"]}')
+    # a file whose only clip was the empty's has no animations at all
+    rig.animation_data.action = None; bpy.data.actions.remove(walk); m.export_gltf(plain_path, rig); expect('animations' not in gltf_json(plain_path), 'an empty list is not valid glTF')
+
+
+@case('a value that is no number is not written, a name of one property is not read letter by letter, and a value a tenth off is seen')
+def _():
+    reset(); rig, box, walk = character(); box['kind'] = float('nan')
+    r = m.export_gltf(out('nan.glb'), rig, props='kind'); expect(says(r, 'kind of body', 'not in the file') and len(findings(r)) == 1, f'{findings(r)}')
+    with open(out('nan.glb'), 'rb') as fh: expect(b'NaN' not in fh.read(), 'the file stays valid JSON')
+    box['kind'] = 10.0; held = gamedata.Carried(rig, [box], 'kind')
+    told = held.check({'sockets': {}, 'properties': {'body': {'kind': 10.5}}}, {}); expect(any('10.5' in n for n in told), f'{told}')
+
+
+@case('a clip that does not close is not said to sound twice, one that does says it in an .fbx too, and events that cannot be read are named')
+def _():
+    reset(); rig, box, walk = character(); m.event(walk, 'step', 11); m.event(walk, 'step', 35)
+    swing = m.clip(rig, 'swing'); m.pose(rig, 'hand.R', {1: (0, 0, 0), 11: (0, 70, 0)}); m.event(swing, 'x', 1); m.event(swing, 'x', 11)
+    g, f = both(rig)
+    for r, name in ((g, ''), (f, 'hero|')): expect(says(r, f'of {name}walk', 'heard twice', severity='note') and not says(r, f'of {name}swing', 'heard twice', severity='note'), f'{r["notes"]}')
+    path = out('both.glb'); d = json.load(open(gamedata.beside(path))); del d['clips']['walk']['events'][0]['time']; json.dump(d, open(gamedata.beside(path), 'w'))
+    expect(says(rig_check.gltf_report(path), 'events of walk', 'cannot be read'), 'a damaged events file is named')
+    box.animation_data_create(); own = bpy.data.actions.new('shake'); box.animation_data.action = own; box.keyframe_insert('location', frame=1); box.location.x = .1; box.keyframe_insert('location', frame=13); m.event(own, 'rattle', 13)
+    box.location.x = 0; r = m.export_gltf(out('mesh_clip.glb'), rig); expect('rattle' in str(r['events']), f'events of a mesh\'s own clip go into a .glb: {r["events"]}: {r["notes"]}')
+
+
+@case('a scene: a muted strip, a switched off NLA and a thing that goes out still give no events')
+def _():
+    c, e = crate(); a = opens(c); ad = c.animation_data; t = ad.nla_tracks.new(); s = t.strips.new('open', 15, a); s.action_slot = a.slots[0]; ad.action = None; d = folder('quiet')
+    s.mute = True; r = export.scene(os.path.join(d, 'a.fbx')); expect(r['events'] == {}, f'a muted strip: {r["events"]}')
+    s.mute = False; ad.use_nla = False; r = export.scene(os.path.join(d, 'b.fbx')); expect(r['events'] == {}, f'the NLA is off: {r["events"]}')
+    c, e = crate(); a = opens(c); out_still = export._events([c], set(), '.glb', notes := [])
+    expect(out_still == {} and any('goes out without movement' in n for n in notes), f'{out_still}: {notes}')
+
+
+@case('an FBX add-on that has changed is said, and a report that cannot be read back still names the events file')
+def _():
+    reset(); rig, box, walk = character(); sockets(rig); m.event(walk, 'step', 11)
+    from io_scene_fbx import export_fbx_bin as exporter
+    real = exporter.fbx_data_element_custom_properties
+    try:
+        del exporter.fbx_data_element_custom_properties
+        try:
+            with gamedata.only_properties(None): pass
+        except RuntimeError as x: expect('add-on' in str(x) and 'has changed' in str(x), str(x))
+        else: expect(False, 'a changed add-on must be noticed')
+    finally: exporter.fbx_data_element_custom_properties = real
+    read = rig_check.fbx_report
+    def broken(*a, **k): raise RuntimeError('cannot be read')
+    rig_check.fbx_report = broken
+    try: r = m.export_fbx(out('unread.fbx'), rig)
+    finally: rig_check.fbx_report = read
+    expect(r.get('events_file') and os.path.exists(r['events_file']) and says(r, 'could not be read back', severity='should fix'), f'{r.get("events_file")}: {r["notes"]}')
+
+
 # ------------------------------------------------------------------ events
 @case('at 29.97 a second the times of a long clip follow the length the file gives it')
 def _():
@@ -470,8 +633,19 @@ def _():
     r = m.export_gltf(out('long.glb'), rig); length = r['animations']['long']
     expect(not findings(r) and not says(r, 'long in the file', severity='should fix'), f'{r["notes"]}')
     near(dict(r['events']['long'])['end'], length, 1e-4, 'the last frame is the end of the clip in the file'); near(dict(r['events']['long'])['middle'], length / 2, 1e-4, 'and the middle the middle')
-    held = gamedata.Carried(rig, [box]); told = held.check(r, {'long': (length * 2, [('x', 0.0, 0)]), 'gone': (1.0, [('y', 0.0, 0)])})
-    expect(any('long is' in n and 'in the file and' in n for n in told) and any('clip gone has events and is not in the file' in n for n in told), f'{told}')
+    held = gamedata.Carried(rig, [box]); told = held.check(r, {'gone': (1.0, [('y', 0.0, 0)])})
+    expect(any('clip gone has events and is not in the file' in n for n in told), f'{told}')
+    told = held.check({'sockets': {}, 'properties': {}, 'animations': ['hero|long'], 'lengths': {'hero|long': 6.0}}, {'hero|long': (12.0, [('x', 0.0, 0)])}, gltf=False)
+    expect(any('6 s long in the file and 12 s in Blender' in n for n in told), f'an .fbx take of another length: {told}')
+
+
+@case('with a frame rate base that the glTF writer gets wrong, the events are still on the clock of the file, and one note says why')
+def _():
+    reset(); rig, box, walk = character(); sc = bpy.context.scene; sc.render.fps, sc.render.fps_base = 60, 2.002
+    long = m.clip(rig, 'long'); m.pose(rig, 'hand.R', {0: (0, 0, 0), 300: (0, 40, 0)}); m.event(long, 'end', 300); m.event(long, 'middle', 150)
+    r = m.export_gltf(out('base.glb'), rig); first, last = gamedata.spans_gltf(out('base.glb'))['long']
+    near(dict(r['events']['long'])['end'], last, 1e-4, 'the last frame is the end of the clip in the file'); near(dict(r['events']['long'])['middle'], (first + last) / 2, 1e-4, 'and the middle the middle')
+    expect(not findings(r) and says(r, 'clip long', 'base 2.002', severity='should fix'), f'{r["notes"]}')
 
 
 @case('events: asked twice is one, two markers on one frame are written once, and one on both ends of a loop is named')

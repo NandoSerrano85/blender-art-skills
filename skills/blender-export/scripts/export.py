@@ -630,11 +630,16 @@ def _gltf(path, opts, apply_modifiers, compress, instancing):
                               export_gpu_instances=instancing, export_tangents=opts['tangents'])
 
 
-def _fbx(path, opts, apply_modifiers, unreal, still):
+def _fbx(path, opts, apply_modifiers, unreal, still, notes):
     # unity and unreal: no node carries a scale. unity: nothing is turned either, when nothing moves. unreal: the numbers are centimetres.
     # the meshes are triangles already (rig_check.cut_for_fbx): the exporter's own cut loses custom normals.
     # one take, the scene's frames, with everything in it: a take for each action mixes them up between the objects and loses their order.
-    with gamedata.only_properties(None):          # every property, each in a form Blender's exporter can write: it stops at three whole numbers
+    # Where the axes are not baked into the points (something moves, or Unreal), an empty keeps Blender's and what is hung on it lies down
+    empties = [] if still and not unreal else [o for o in bpy.context.selected_objects if o.type == 'EMPTY' and o.instance_type == 'NONE']
+    moved = [o for o in empties if gamedata.driven(o) or o.animation_data and (o.animation_data.action or o.animation_data.nla_tracks)]
+    if moved: notes.append(should(f'the empty {", ".join(o.name for o in moved[:4])} moves by itself, so it keeps Blender\'s axes in the FBX: what an engine hangs on it lies down', 'Hang it on a thing that moves and keep it still on that, or write a .glb'))
+    # every property, each in a form Blender's exporter can write: it stops at three whole numbers
+    with gamedata.turned([o for o in empties if o not in moved]), gamedata.only_properties(None):
         bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH', 'EMPTY', 'OTHER'} | ({'LIGHT'} if opts['lights'] else set()) | ({'CAMERA'} if opts['cameras'] else set()),
                                  apply_scale_options='FBX_SCALE_NONE' if unreal else 'FBX_SCALE_UNITS', bake_space_transform=still and not unreal, use_mesh_modifiers=apply_modifiers,
                                  use_triangles=False, mesh_smooth_type='FACE', use_custom_props=True, path_mode='COPY', embed_textures=True, add_leaf_bones=False,
@@ -891,7 +896,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
             with _staged(path, also, notes) as staged:
                 if gltf: _gltf(staged, opts, apply_modifiers, compress, instancing)
                 elif ending == '.fbx':
-                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out)): _fbx(staged, opts, apply_modifiers, unreal, not as_is)
+                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out)): _fbx(staged, opts, apply_modifiers, unreal, not as_is, notes)
                 else: _usd(staged, opts)
         finally:
             for socket, value in faint: socket.default_value = value

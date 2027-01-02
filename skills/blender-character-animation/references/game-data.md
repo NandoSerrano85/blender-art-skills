@@ -7,7 +7,8 @@
 `m.socket(rig, bone, name, at=None, turn=(0, 0, 0))` puts an empty on a bone, written as a node under that joint: where a sword hangs, where an effect starts.
 
 - `at` is a point of the rig at rest, in the space the bones were drawn in; left out, the head of the bone. The palm is near the end of the hand bone: `at=r.data.bones['hand.R'].tail_local`.
-- `turn` is degrees about the rig's x, y, z, or a Quaternion. At (0, 0, 0) the socket's axes are the rig's, so a thing modelled upright at the origin sits upright in it, from a .glb and from an .fbx. An uneven scale on the rig leaks into the socket: apply it first.
+- `turn` is degrees about the rig's x, y, z, or a Quaternion. At (0, 0, 0) the socket's axes are the rig's, so a thing modelled upright at the origin sits upright in it, from a .glb and from an .fbx.
+- `like=thing` instead of `at=` and `turn=` puts the socket where a thing is that already sits right in the hand, turned as it is, in the pose the rig is in: the game then shows the hold that Blender shows. An uneven scale on the rig leaks into the socket: apply it first. In an .fbx of a scene or prop, an empty with keys, a driver or a constraint of its own keeps Blender's axes (the note says so).
 - Calling it again with the same name moves it. Each character of a scene may have a `socket_hand.R`: its own file says that name.
 - Any empty already parented to a bone is a socket too. Godot writes a dot in a name as `_`. Keys of the empty itself are not written.
 - A copy of a socket (Shift+D) keeps its name: call `m.socket` with a name of its own for it.
@@ -15,7 +16,7 @@
 
 ## Events
 
-`m.event(clip, name, frame)` keeps a pose marker, so it shows in the Action Editor. The export writes `<name>.events.json` (`<name>.fbx.events.json` for FBX, `<name>.gltf.events.json` for .gltf) beside the file, in seconds from the clip's start (on the clock of the written file). When no clip has an event any more, the next export writes the file with none:
+`m.event(clip, name, frame)` keeps a pose marker, so it shows in the Action Editor. In a clip of `w = m.gait(rig, 'walk')` the left foot lands on `w['start']`, the right one half a cycle on, on `w['start'] + w['frames'] // 2`. The export writes `<name>.events.json` (`<name>.fbx.events.json` for FBX, `<name>.gltf.events.json` for .gltf) beside the file, in seconds from the clip's start (on the clock of the written file). When no clip has an event any more, the next export writes the file with none:
 
 ```json
 {"format": "blender-art-skills events", "version": 1, "file": "fox.glb", "clips": {"walk": {"length": 1.0, "events": [{"name": "step", "time": 0.25}]}}}
@@ -37,10 +38,13 @@ var clip := ""; var before := 0.0
 
 func _ready() -> void:
 	$Fox.find_child("socket_hand_R").add_child(load("res://sword.glb").instantiate())
+	player.get_animation("walk").loop_mode = Animation.LOOP_LINEAR          # Godot imports a clip without its loop
+	player.play("walk")
 
 func _process(_delta: float) -> void:
-	var now := player.current_animation_position
-	if player.current_animation != clip: clip = player.current_animation; before = -1.0
+	if player.assigned_animation == "": return
+	var now := player.current_animation_position if player.is_playing() else player.get_animation(player.assigned_animation).length + 0.001          # past a last-frame time, which is rounded
+	if player.assigned_animation != clip: clip = player.assigned_animation; before = -1.0
 	for e in clips.get(clip, {}).get("events", []):          # what was passed since the last frame, also over the turn of a loop
 		if (e.time > before and e.time <= now) if now >= before else (e.time > before or e.time <= now): fire(e.name)
 	before = now

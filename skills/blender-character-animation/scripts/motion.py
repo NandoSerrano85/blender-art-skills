@@ -680,7 +680,7 @@ def export_gltf(path, rig, meshes=None, check=True, props=()):
         for t, was in faint: t.default_value = was
         for o, was in before: o.select_set(was)
         vl.objects.active = active
-    gamedata.patch_gltf(path, held.values(), {held.name(o) for o in held.sockets}); timed, late = gamedata.write_events(path, clips, gamedata.spans_gltf(path)); held.notes += late
+    gamedata.patch_gltf(path, held.values(), {held.name(o) for o in held.sockets}); timed, late = gamedata.write_events(path, clips, gamedata.spans_gltf(path), bpy.context.scene.render.fps_base); held.notes += late
     import look                                             # a toon material and a modifier's outline are not in the file: they go in a file beside it
     said, written = [], None
     if look.drawn(meshes):
@@ -755,6 +755,11 @@ def _export_fbx(path, rig, meshes, check, props):
     try:                                                    # one curve that fits nothing keeps those of other characters out, and is taken away again
         for a in others:
             for bag in [bag for layer in a.layers for strip in layer.strips for bag in strip.channelbags]: bars.append((bag, bag.fcurves.new('no such path, for the time of an export')))
+        # a socket's keys can share an action with the rig, in a slot of their own: the exporter would write them as a take of the socket
+        theirs = {(a, slot.handle) for o in held.sockets for a, slot in _clips(o).items() if slot} - {(a, slot.handle) for a, slot in (_clips(rig).items() if rig else ()) if slot}
+        for a, handle in theirs:
+            if a in others: continue
+            for bag in [bag for layer in a.layers for strip in layer.strips for bag in strip.channelbags if bag.slot_handle == handle]: bars.append((bag, bag.fcurves.new('no such path, for the time of an export')))
         with held.ready(), gamedata.only_properties(held.props) if held.props else contextlib.nullcontext():
             for o in held.sockets: o.select_set(True)
             with rig_check.cut_for_fbx(meshes, posed=rig is None):      # triangles as Blender draws them: the exporter's own cut loses normals and turns diagonals
@@ -777,7 +782,7 @@ def _export_fbx(path, rig, meshes, check, props):
         r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'lengths': {}, 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
              'sockets': {}, 'properties': {}, 'events': {}, 'events_file': timed, 'notes': notes + [should(f'the file was written but could not be read back to check it: {e}')]}
         print(f'{path}: written, not checked'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  '); return r
-    r['notes'] = notes + r['notes'] + held.check(r, clips, gltf=False); r['events_file'] = timed
+    r['notes'] = notes + r['notes'] + held.check(r, clips, gltf=False, closed={_take(rig, a): _closes(a, slot) for a, slot in _clips(rig).items()} if rig else None); r['events_file'] = timed
     left = sorted({m.name for o in keyed for m in o.modifiers if m.type != 'ARMATURE' and m.show_viewport})
     if left: r['notes'].append(should(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys', 'Apply them by hand where the shape keys allow it'))
     if rig:
@@ -799,6 +804,12 @@ def _events(owners, named=lambda a: a.name):
     start of the action's frame range, its first key or the manual range, wherever a strip plays it."""
     rate = gamedata.fps()
     return {named(a): ((a.frame_range[1] - a.frame_range[0]) / rate, gamedata.of_clip(a, a.frame_range[0], rate)) for o in owners for a in _clips(o)}
+
+
+def _closes(act, slot):
+    """Does a clip end on the pose it starts with?"""
+    first, last = act.frame_range
+    return all(abs(c.evaluate(first) - c.evaluate(last)) < 1e-4 for c in _keyed(act, slot))
 
 
 def _carried(r):
