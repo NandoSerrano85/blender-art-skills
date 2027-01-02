@@ -86,9 +86,13 @@ SOUND = FLIPPED.replace('(1,2,5,4)', '(1,4,5,2)').split('; t = ')[0]
 COMMANDS = {'blender-modeling/mesh_check': 'opposite ways', 'blender-character-modeling/mesh_check': 'opposite ways', 'blender-modeling/intake': 'opposite ways', 'blender-textures/mesh_check': 'opposite ways', 'blender-textures/material_check': 'no picture',
             'blender-character-animation/rig_check': 'no armature', 'blender-cel-shading/cel_check': 'view transform', 'blender-lighting-render/shot_check': 'no camera', 'blender-art-director/hero': 'no picture for', 'blender-nature/nature_check': 'stand in the air', 'blender-environments/environment_check': 'under the ground',
             'blender-export/rig_check': 'no armature', 'blender-export/export': 'plain white',
-            'blender-presentation/show_check': 'should have 3 frames'}
+            'blender-presentation/show_check': 'should have 3 frames', 'blender-particles/particle_check': 'the bake of'}
 LOOSE = '\nsys.path.insert(0, %r); import tree; t = tree.grow("birch", height=4, detail=.05); t.leaves.location.x += 1' % os.path.join(SKILLS, 'blender-nature', 'scripts')       # a tree whose leaves hang beside it
 BURIED = '\nsys.path.insert(0, %r); import scene; g = scene.ground(40); c = bpy.data.objects.new("eye", bpy.data.cameras.new("eye")); bpy.context.scene.collection.objects.link(c); c.location = (0, -14, -3); bpy.context.scene.camera = c' % os.path.join(SKILLS, 'blender-environments', 'scripts')
+
+SHORT_BAKE = '''
+me = bpy.data.meshes.new("sky"); me.from_pydata([(0,0,3),(1,0,3),(1,1,3),(0,1,3)], [], [(0,1,2,3)]); o = bpy.data.objects.new("sky", me); bpy.context.scene.collection.objects.link(o)
+o.modifiers.new("p", "PARTICLE_SYSTEM"); st = o.particle_systems[0].settings; st.count, st.frame_end, st.lifetime = 20, 40, 60; bpy.context.scene.frame_end = 10; bpy.ops.ptcache.bake_all(bake=True); bpy.context.scene.frame_end = 40'''
 
 
 def _short_turn():
@@ -104,7 +108,7 @@ def _():
     for name, said in COMMANDS.items():
         s, f = name.split('/'); path = out(f'{s}_{f}.json'); os.path.exists(path) and os.remove(path)
         more = [_short_turn()] if f == 'show_check' else []          # it reads files: the folder of a turntable that lost its frames
-        code, text = _run(os.path.join(SKILLS, s, 'scripts', f + '.py'), FLIPPED + {'hero': '\no["hero"] = "pbr_ultra"', 'nature_check': LOOSE, 'environment_check': BURIED}.get(f, ''), *more, '--json', path)
+        code, text = _run(os.path.join(SKILLS, s, 'scripts', f + '.py'), FLIPPED + {'hero': '\no["hero"] = "pbr_ultra"', 'particle_check': SHORT_BAKE, 'nature_check': LOOSE, 'environment_check': BURIED}.get(f, ''), *more, '--json', path)
         expect(code == 1 and 'must be fixed' in text and said in text and 'Traceback' not in text, f'{name}: exit code {code}: {text[-600:]}'); expect(any(x.severity == 'must fix' and said in x for x in finding.read(path)[1]), f'{name}: the file does not hold it')
 
 
