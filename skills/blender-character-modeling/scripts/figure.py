@@ -1357,24 +1357,16 @@ def expressions(head, m, eye={}, lips={}):
             elif kind == 'fold': to.append(head.on_face(x, line + high * .30 + (y - z - high / 2) * .3, lifts['fold']))
             else: to.append(head.on_face(x, line, -.004))    # and the rest goes just under the skin
         key(o, 'blink.' + side, to)
-    def swap(parts, name, other): _swap_key(head, parts, name, other, key)
+    def swap(parts, name, other):
+        by = {o.name.split('.')[0] + ('.L' if '.L' in o.name else '.R' if '.R' in o.name else ''): o for o in parts}
+        for t in other:
+            o = by.get(t.name.split('.')[0] + ('.L' if '.L' in t.name else '.R' if '.R' in t.name else ''))
+            still = o and t.name.startswith('crease') and all((v.co - w.co).length < 1e-7 * head.size for v, w in zip(o.data.vertices, t.data.vertices))
+            if o and not still and len(o.data.vertices) == len(t.data.vertices): key(o, name, [v.co for v in t.data.vertices])
+            old = t.data; bpy.data.objects.remove(t); bpy.data.meshes.remove(old)
     brows = [o for o in made if o.name.startswith('brow')]; bt, up = eye.get('brow_tilt', 6), eye.get('brow', F['brow_height'])
     for name, change in (('brows up', {'brow': up + .12}), ('brows angry', {'brow_tilt': bt - 28, 'brow': up - .06}), ('brows sad', {'brow_tilt': bt + 24, 'brow': up + .03})): swap(brows, name, eyes(head, m, **{**eye, **change}))
-    return made + _mouth_keys(head, m, lips, swap)
-
-
-def _swap_key(head, parts, name, other, key):
-    by = {o.name.split('.')[0] + ('.L' if '.L' in o.name else '.R' if '.R' in o.name else ''): o for o in parts}
-    for t in other:
-        o = by.get(t.name.split('.')[0] + ('.L' if '.L' in t.name else '.R' if '.R' in t.name else ''))
-        still = o and t.name.startswith('crease') and all((v.co - w.co).length < 1e-7 * head.size for v, w in zip(o.data.vertices, t.data.vertices))
-        if o and not still and len(o.data.vertices) == len(t.data.vertices): key(o, name, [v.co for v in t.data.vertices])
-        old = t.data; bpy.data.objects.remove(t); bpy.data.meshes.remove(old)
-
-
-def _mouth_keys(head, m, lips, swap):
-    F = head.face
-    smile, w = lips.pop('smile', F['mouth_curve']), lips.pop('width', F['mouth_width']); lips.pop('open', None); shut = dict(smile=smile, width=w, open=.03); mm = mouth(head, m, **{**lips, **shut}); made = list(mm)
+    smile, w = lips.pop('smile', F['mouth_curve']), lips.pop('width', F['mouth_width']); lips.pop('open', None); shut = dict(smile=smile, width=w, open=.03); mm = mouth(head, m, **{**lips, **shut}); made += mm
     for name, change in (('smile', dict(smile=1.3, width=w * 1.15)), ('sad', dict(smile=-1.1, width=w * .9)), ('open', dict(open=1.4)), ('wide', dict(width=w * 1.6, open=.16)), ('round', dict(width=w * .6, open=1.6, smile=0))): swap(mm, name, mouth(head, m, **{**lips, **shut, **change}))
     return made
 

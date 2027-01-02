@@ -32,7 +32,8 @@ _STANDARD_WIDTH = 42 / 240
 
 # Colours for materials that m does not give: flat, as drawn.
 COLOURS = {'white': '#f7f6f8', 'shade_white': '#c6c8da', 'iris_ring': '#14233f', 'iris': '#2b5c99', 'iris_low': '#4f9bd0', 'iris_glow': '#9fe0ee', 'shade_iris': '#0f1a33',
-           'pupil': '#0b1226', 'glint': '#ffffff', 'lash': '#33201f', 'lash_tint': '#4a3a63', 'brow': '#5a3a30', 'fold': '#b07a6c'}
+           'pupil': '#0b1226', 'glint': '#ffffff', 'lash': '#33201f', 'lash_tint': '#4a3a63', 'brow': '#5a3a30', 'fold': '#b07a6c',
+           'line': '#8a4a44', 'inside': '#7a2f33', 'tongue': '#d97a72'}
 
 
 def _mix(a, b, t): return a + (b - a) * t
@@ -301,6 +302,10 @@ class Eye:
 
     def plate(self, x, z): return self.depth + self.slope * (x - self.S.cx)
 
+    def resting_shadow(self, x):
+        S = self.resting; u = max(-1.0, min(1.0, S.u(x)))
+        return S.upper(u) - (.020 + .020 * (1 - u * u) ** .7) * S.k
+
     def white_edge(self, t, open):
         x, z, _ = _rim(self.S, t, open)
         n = _outward(self.S, x, z)
@@ -317,14 +322,18 @@ class Eye:
         rim = self.surface.y(x, z) + .014 * k
         return max(_mix(deep, rim, r ** 4), rim - .002 * k, self.plate(x, z) + .004 * k)
 
+    def shadow(self, x, open):
+        """Where the lid's shadow ends: one soft arc under the upper lid, over the top third of the white."""
+        S = self.S; u = max(-1.0, min(1.0, S.u(x)))
+        return S.upper(u, open) - (.020 + .020 * (1 - u * u) ** .7) * S.k * max(open, .05)
+
     def parts(self, open=1.0, look=(0, 0)):
         S, k, P = self.S, self.S.k, {}
         up = lambda x, by=0.0: S.upper(S.u(x), open) + by * k
         lo = lambda x, by=0.0: S.lower(S.u(x), open) - by * k
         # the white, and on it the lid's shadow: one sheet in two colours that meet on a soft arc following the lid, over its top third.
         # It runs a little past the opening on every side, behind the lids
-        def arc(x):
-            u = max(-1.0, min(1.0, S.u(x))); return up(x) - (.020 + .020 * (1 - u * u) ** .7) * k * max(open, .05)
+        def arc(x): return self.shadow(x, open)
         # its boundary is the very curve on which the lid's wall ends, so that there is nothing to look past between the two
         edge = [(t, *self.white_edge(t, open)) for t in self.ts]
         def side(chosen):
@@ -393,12 +402,13 @@ class Eye:
         on = lambda x, z, out: Vector((x, self.surface.y(x, z) - out * k, z))
         shut = 1 - open
         # the upper lash: a thick band along the rim, thickest over the outer third, ending in one tapered point that turns down and out
-        knots = [(-.96, .05), (-.70, .26), (-.30, .50), (.10, .70), (.40, .95), (.65, 1.0), (.88, .94), (1.0, .82)]
+        knots = [(-.96, .05), (-.70, .26), (-.30, .50), (.10, .70), (.40, .93), (.65, 1.0), (.85, .93), (1.0, .76)]
         def weight(u):
             for (a, x), (b, y) in zip(knots, knots[1:]):
                 if u <= b: return _mix(x, y, (u - a) / (b - a)) if u >= a else x
             return knots[-1][1]
         end = S.upper(1.0, open)
+        slope = max(-.9, min(.55, (end - S.upper(.90, open)) / (.10 * S.a)))       # the tail goes on as the lid arrives at the corner
         rows, tint = [], []
         for i in range(33):
             if i <= 25:
@@ -409,8 +419,8 @@ class Eye:
             else:
                 t = (i - 25) / 7; proud = 1 - .5 * t
                 x = S.x(1) + reach * t
-                w = .82 * heavy * (1 - t) ** 1.25
-                z = end + .012 * k * t * open - .020 * k * t * t * open - .016 * k * t * shut      # out, then down
+                w = .76 * heavy * (1 - t) ** 1.15
+                z = end + slope * (x - S.x(1)) * (1 - .55 * t) - .008 * open * k * t * t      # out, then down
             lowz = z - .0065 * k * min(1.0, w / (.3 * heavy + 1e-9))
             out = lambda a, b: a + (b - a) * proud
             rows.append([on(x, lowz, out(.0025, .0050)), on(x, lowz + w * .16, out(.0050, .0165)), on(x, z + w * .62, out(.0050, .0145)), on(x, z + w, out(.0025, .0045))])
@@ -433,7 +443,7 @@ class Eye:
             tip = on(S.x(u) + dx * k, S.upper(u, open) + w * .90 + dz * k * (open - .7 * shut), .0175)
             point(a, b, tip, Vector((.001 * k, 0, -.002 * k * (open - shut))))
         a, b = (on(S.x(-.96 + d), S.upper(-.96 + d, open) + .001 * k, .0055) for d in (.0, .10))
-        point(a, b, on(S.x(-.96) - .009 * k, S.upper(-.96, open) - .006 * k, .0045), Vector((0, 0, .001 * k)))
+        point(a, b, on(S.x(-.96) - .005 * k * open, S.upper(-.96, open) - .003 * k * open, .0045), Vector((0, 0, .001 * k * open)))
         P['lash tufts'] = ('lash', V, F)
         # The lid's inner wall, seen from the side: its thickness under the upper lid is dark as the lash, and from there back to the white
         # it takes the white's own shaded colour, so that no skin shows inside the eye. Both lie on the very points of the wall
@@ -447,12 +457,20 @@ class Eye:
                 under.append((t, [rim + nudge, rim.lerp(turned, .08 + .92 * deep) + nudge]))
             wall.append((t, turned + nudge, edge + nudge))
         self._ribbon('lid line', 'lash', [r for _, r in sorted(under, key=lambda q: q[0])], P)
-        V = [p for _, a, b in wall for p in (a, b)]; n = len(wall)
+        # In four strips from the turned rim back to the white: each takes the shadow a little lower toward the front, so that its end runs
+        # on across the wall as one arc with the shadow on the white and not as a level step
+        R = 4; n = len(wall); rest = self.resting
+        V = [a.lerp(b, r / R) for _, a, b in wall for r in range(R + 1)]
         faces = {'shade_white': [], 'white': []}
         for i in range(n):
             j = (i + 1) % n
-            upper = (wall[i][0] + ((wall[j][0] - wall[i][0] + .5) % 1 - .5) / 2) % 1 < .5
-            faces['shade_white' if upper else 'white'].append((2 * i, 2 * j, 2 * j + 1, 2 * i + 1))
+            t = self.ts[i] + ((self.ts[j] - self.ts[i] + .5) % 1 - .5) / 2
+            x, z, _ = _rim(rest, t % 1, 1.0); n2 = _outward(rest, x, z)
+            x, z = x + n2.x * .012 * rest.k, z + n2.y * .012 * rest.k          # the white's edge there, as white_edge has it at rest
+            for r in range(R):                                          # decided on the resting eye, so that every state has the same faces
+                upper = z > self.resting_shadow(x) - .0065 * rest.k * (R - 1 - r) - .0025 * rest.k
+                a, b = i * (R + 1) + r, j * (R + 1) + r
+                faces['shade_white' if upper else 'white'].append((a, b, b + 1, a + 1))
         P['eye wall high'] = ('shade_white', V, faces['shade_white']); P['eye wall low'] = ('white', V, faces['white'])
         # the lower lash: thin, on the outer half only
         rows = []
@@ -556,10 +574,10 @@ def add_keys(head, objects, look=(0, 0)):
 
 def expressions(head, m=None, eye={}, lips={}):
     """The face of a head with sockets, with shape keys, in place of eye_set() and figure.mouth(): EYE_KEYS, 'brows up', 'brows angry',
-    'brows sad' and the mouth's keys of figure.expressions. eye: settings for eye_set; lips: for figure.mouth. Returns the parts, the head's
+    'brows sad' and the mouth's keys of figure.expressions (the mouth is drawn here). eye: settings for eye_set. Returns the parts, the head's
     mesh first (its lids move): figure.express(parts, {'blink.L': 1, 'smile': .5}) sets a face. The keys leave in a .glb as morph targets."""
-    import figure
-    m = dict(m or {}); eye, lips = dict(eye), dict(lips)
+    if lips: raise ValueError('eye_set.expressions: the mouth here takes no settings; set the head\'s mouth_z, mouth_width and mouth_curve')
+    m = dict(m or {}); eye = dict(eye)
     made = eye_set(head, m, **eye)
     add_keys(head, made, eye.get('look', (0, 0)))
     brows = [o for o in made if o.name.startswith('brow')]
@@ -569,16 +587,44 @@ def expressions(head, m=None, eye={}, lips={}):
             o = next(o for o in brows if o.name[:6] == other.name[:6])
             _key(o, name, [v.co for v in other.data.vertices])
             old = other.data; bpy.data.objects.remove(other); bpy.data.meshes.remove(old)
-    if all(k in m for k in ('line', 'inside', 'tongue')):
-        made += figure._mouth_keys(head, m, lips, lambda parts, name, other: figure._swap_key(head, parts, name, other, _key))
+    made += _mouth(head, materials(m))
     return [head.mesh] + made
+
+
+def _mouth(head, m):
+    """The mouth of expressions(): a shallow curve whose ends turn up, and for the open keys a rounded opening with a tongue. Its keys are
+    those of figure.expressions: smile, sad, open, wide, round."""
+    F = head.face; z, wide, curve = F['mouth_z'], F['mouth_width'], F['mouth_curve']
+    n = 24
+
+    def shape(smile, width, opened):
+        def middle(u): return z + smile * .0065 * (u * u - .35) + smile * .0035 * u ** 6
+        high = opened * .048 * width / .07
+        def bulge(u): return math.sqrt(max(0.0, 1 - u * u))
+        U = [-math.cos(math.pi * i / n) for i in range(n + 1)]
+        top = lambda u: middle(u) * (1 - min(1.0, opened)) + (z + smile * .002) * min(1.0, opened) + high * .36 * bulge(u)
+        bottom = lambda u: top(u) - high * bulge(u)
+        on = lambda u, v, lift: head.on_face(u * width / 2, v, lift if opened > 0 or lift > .001 else -.006)
+        line = [on(u, top(u) + s * (.0024 * (1 - u ** 4) + .0004), .0016) for u in U for s in (-1, 1)]
+        inside = [on(u * .96, bottom(u) + (top(u) - bottom(u)) * r / 4, .0008) for u in U for r in range(5)]
+        tongue = [on(u * .66, bottom(u * .66) + (top(u * .66) - bottom(u * .66)) * .46 * bulge(u) * r / 3, .0012) for u in U for r in range(4)]
+        return {'mouth': line, 'mouth inside': inside, 'mouth tongue': tongue}
+    grid = lambda rows: [(i * rows + r, (i + 1) * rows + r, (i + 1) * rows + r + 1, i * rows + r + 1) for i in range(n) for r in range(rows - 1)]
+    rest = shape(curve, wide, 0.0)
+    made = [build.add(name, rest[name], grid(rows), material=m[mat]) for name, rows, mat in (('mouth', 2, 'line'), ('mouth inside', 5, 'inside'), ('mouth tongue', 4, 'tongue'))]
+    for o in made:
+        if sum(p.normal.y for p in o.data.polygons) > 0: o.data.flip_normals()
+    for name, given in (('smile', (1.5, wide * 1.15, 0.0)), ('sad', (-1.3, wide * .9, 0.0)), ('open', (curve, wide * .95, 1.0)), ('wide', (curve, wide * 1.6, .25)), ('round', (0.0, wide * .78, 1.15))):
+        other = shape(*given)
+        for o in made: _key(o, name, other[o.name.split('.')[0]])
+    return made
 
 
 def _brows(head, material, tilt, rise=0.0):
     S, F = Shape(head, head.socket['cut']), head.face; k = S.k
     bz = S.cz + S.b + .040 * k + F['brow_height'] * .22 + rise * k; bt = math.tan(math.radians(tilt))
     return [head.stroke('brow.' + side, [(s * (S.cx + (u - .02) * S.a * 1.12), bz - u * u * .016 * k - u * .5 * bt * S.a * 2) for u in (-1, -.4, .3, 1)],
-                        [w * F['brow_weight'] for w in (.010, .0125, .010, .0015)], material, .004) for s, side in ((1, 'L'), (-1, 'R'))]
+                        [w * F['brow_weight'] for w in (.0035, .0150, .0125, .0015)], material, .004) for s, side in ((1, 'L'), (-1, 'R'))]
 
 
 # ------------------------------------------------------------------ the face in clay: jaw, cheek, nose, neck
