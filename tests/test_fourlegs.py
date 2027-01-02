@@ -548,4 +548,20 @@ def _():
     expect(not space['found'], f'the example ends with findings: {space["found"]}')
 
 
+@case('a giraffe, short of trunk on long legs, walks with the two legs of a side nearly together and no leg passes through another; notes names it when one does')
+def _():
+    for kind in ('walk', 'trot'):
+        reset_scene(); body, rig = made(A.giraffe, fps=30); got = four.gait(rig, kind); n = got['frames']
+        F = film(body, rig, got); tall = height(rig)
+        if kind == 'walk':
+            S = {p: stands(F, p, tall) for p in PAIRS}; lead = (landing(S['front.L']) - landing(S['hind.L'])) / n % 1
+            between(lead, .1, .2, 'how long after the hind foot the front foot of that side lands, in cycles')
+        found = four.notes(rig, mesh=body, quiet=True); expect(not found, f'{kind}: {found}')
+    was = four.SHORT, four.REACH; four.SHORT, four.REACH = 0, 99
+    try:
+        reset_scene(); body, rig = made(A.giraffe, fps=30); four.gait(rig, 'walk'); found = four.notes(rig, quiet=True)
+        expect(flagged(found, 'legs cross'), f'{found}')
+    finally: four.SHORT, four.REACH = was
+
+
 if __name__ == '__main__': main()

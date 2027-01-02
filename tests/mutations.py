@@ -8360,6 +8360,9 @@ FIXES = [
     ('four legs: a walking foot stands whole frames', [A + 'fourlegs.py'], "at = {p: int(v * n + .5) % n for p, v in spec['phase'].items()}; k", "if not spec.get('air'): return dict(spec, duty=spec['duty'] + .12, share=spec['duty'] + .12)\n    at = {p: int(v * n + .5) % n for p, v in spec['phase'].items()}; k", 'test_fourlegs', 'walking foot'),
     ('four legs: a small animal is keyed slower, not refused', [A + 'fourlegs.py'], 'if frames < 8 and speed is None:', 'if False:', 'test_fourlegs', 'small animal'),
     ('four legs: a tail given the other way round is turned', [A + 'fourlegs.py'], 'if len(tail) > 1 and (tail[-1] - H).length < (tail[0] - H).length: tail = tail[::-1]', 'pass', 'test_fourlegs', 'small animal'),
+    ('four legs: a short trunk on long legs walks nearer the pace', [A + 'fourlegs.py'], "if kind == 'walk' and trunk < SHORT * info['tall']:", 'if False:', 'test_fourlegs', 'giraffe'),
+    ('four legs: its default trot stride is bounded by its trunk', [A + 'fourlegs.py'], 'min(_stride(rig, info, spec), REACH * trunk)', '_stride(rig, info, spec)', 'test_fourlegs', 'giraffe'),
+    ('four legs: legs that cross are named', [A + 'fourlegs.py'], '        if met: notes.append', '        if False: notes.append', 'test_fourlegs', 'giraffe'),
     # from sculpt to finished mesh
     ('a smooth hard corner is reported on a light mesh', [M + 'mesh_check.py', T + 'mesh_check.py', C + 'mesh_check.py'],
      "    if long > .3:", "    if False:", 'test_retopo', 'a smooth right angle'),

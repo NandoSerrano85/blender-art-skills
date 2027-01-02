@@ -57,7 +57,7 @@ The joint ranges (`joints.LIMITS_FOUR`, `SPREAD_FOUR`) are the means and standar
 ## What is weak
 
 - The sizes of sway, hip drop and back bend have no source. There is no yaw of the shoulders and hips against each other beyond the sway.
-- An animal with a short trunk on long legs (a giraffe) steps far past its front print, and the two legs of one side cross.
+- For a short trunk on long legs (shoulder to hip under .6 of the hip height, as a giraffe's) the walk's front foot follows its hind foot after .15 of a cycle, not .25, and the default stride is at most 2.7 trunks (both house). `notes` names legs of one side that cross. The print is still far ahead of the front one.
 - Feet are stiff: no fetlock sinking under load, no toes spreading or bending at push-off. Left and right are exact copies, and the head only nods.
 - The joint angles were not held against published curves of a walk or trot.
 - In a horse's trot a folded front foot and the hind foot of the same side can pass through each other for a frame, and the fore foot cuts the upper arm. Look at the clip.

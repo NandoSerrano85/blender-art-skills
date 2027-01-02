@@ -68,6 +68,8 @@ FOLLOW = {'front': 1.0, 'hind': .9}      # how much of the leg's swing the long 
 SHOULDER, WRIST, HOCK = 154, 40, 48      # degrees: the shoulder opens and the wrist and hock fold no further than this, short of joints.LIMITS_FOUR
 WRONG = {'elbow': 5, 'knee': 5, 'wrist': 28, 'hock': 10}      # degrees past straight that no leg goes. House; wrist and hock allow what a dog's do
 TABLES = {'paw': 'dog'}      # the measured joint ranges that a stance has (joints.LIMITS_FOUR). A hoof and a whole foot have none
+SHORT, LEAD, REACH = .6, .15, 2.7   # a trunk (shoulder to hip) under SHORT of the hip height, as a giraffe's: at a walk the front foot lands LEAD of
+#                a cycle after the hind foot of its side, not .25 (nearer the pace, as giraffes walk), and no default stride is over REACH trunks. House
 ROCK = 4.5     # degrees the back rocks to either side of level at most as shoulders and hips rise apart. House
 SOFT = .2      # how far the swing is smoothed, as a share of its frames. House
 ROLL, ROLLS_FROM = 35, .55      # degrees the heel is up about the toe as a foot leaves the ground, and from which share of its stance on. House
@@ -518,6 +520,14 @@ def _print(rig, act):
     return zlib.crc32(json.dumps(sorted((c.data_path, c.array_index, [round(float(v), 3) for k in c.keyframe_points for v in k.co]) for _, c in _curves(rig, act))).encode()) & 0x7fffffff
 
 
+def _phases(rig, info, kind):
+    """(the footfalls of this gait on this body, its trunk from shoulder to hip)."""
+    B = rig.data.bones; trunk = B[info['legs']['hind.L']['bones'][0]].head_local.y - B[info['legs']['front.L']['bones'][0]].head_local.y
+    phase = GAITS[kind]['phase']
+    if kind == 'walk' and trunk < SHORT * info['tall']: phase = {'hind.L': 0, 'front.L': LEAD, 'hind.R': .5, 'front.R': .5 + LEAD}
+    return phase, trunk
+
+
 def gait(rig, kind='walk', start=1, travel=False, speed=None, stride=None, name=None, sway=None, drop=None, flex=None):
     """Key one cycle of a walk or a trot as the clip `name` (the gait's own name). speed in metres a second and stride in metres (left out: from
     the height of the hips, so a small animal steps faster). travel=False keeps it on the spot, for an engine that moves it at
@@ -535,7 +545,8 @@ def gait(rig, kind='walk', start=1, travel=False, speed=None, stride=None, name=
     held = [f'{p.name} ({c.type})' for p in rig.pose.bones for c in p.constraints if not c.mute and c.influence > 0]
     if held or rig.data.pose_position != 'POSE': raise ValueError(f'gait: {", ".join(held[:3]) or "the rig shows its rest position"}: the keys would not be what shows. Remove the constraints or set pose position first')
     real = _real(rig); sc = bpy.context.scene; fps = sc.render.fps / sc.render.fps_base; tall = info['tall']
-    long = _number(stride, 'stride') / real if stride is not None else _stride(rig, info, spec)
+    spec['phase'], trunk = _phases(rig, info, kind)
+    long = _number(stride, 'stride') / real if stride is not None else min(_stride(rig, info, spec), REACH * trunk)
     fast = _number(speed, 'speed') if speed is not None else math.sqrt(spec['froude'] * G * tall * real)
     frames = max(1, round(long * real / fast * fps))
     if frames < 8 and speed is None:                              # a small animal: its own pace is under eight frames a cycle, so it goes slower
@@ -640,6 +651,12 @@ def _feet(rig, info, mesh):
     return out
 
 
+def _crossed(a, b):
+    """Do two legs, each the (y, z) of its joints from the elbow or knee down, cross in the side view? Both legs of a side lie in about one plane."""
+    turn = lambda p, q, r: (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return any(turn(p, q, r) * turn(p, q, s) < 0 and turn(r, s, p) * turn(r, s, q) < 0 for p, q in zip(a, a[1:]) for r, s in zip(b, b[1:]))
+
+
 def _film(rig, info, start, end, mesh=None):
     """Per frame: where the front edge of each foot is (rig space), the angles, what left the side plane, how low each foot's skin goes (with a
     mesh: both read from the skin as it is posed)."""
@@ -659,7 +676,8 @@ def _film(rig, info, start, end, mesh=None):
                     n = c['bones'][-1]; feet[pair] = rig.pose.bones[n].matrix @ rig.data.bones[n].matrix_local.inverted() @ Vector(c['toe']); under[pair] = feet[pair].z
             if skin: ev.to_mesh_clear()
             pose = {n: rig.pose.bones[n].matrix.copy() for n in ('hips', 'chest', 'neck', 'head')}
-            out.append((feet, angles(rig), off_plane(rig), under, pose))
+            legs = {pair: [(p.y, p.z) for p in [rig.pose.bones[n].head.copy() for n in c['bones'][1:]] + [rig.pose.bones[c['bones'][-1]].tail.copy()]] for pair, c in info['legs'].items()}
+            out.append((feet, angles(rig), off_plane(rig), under, pose, legs))
     finally:
         if start is not None: sc.frame_set(now[0], subframe=now[1])
     return out
@@ -747,13 +765,16 @@ def _gait_notes(rig, info, film, frames, kind, travels):
     if open_: notes.append(must(f'the {kind} does not close: {", ".join(open_)} at the last frame is not where it is at the first', 'Give start= and end= of one whole cycle, and key the last frame as the first', check='fourlegs.notes'))
     still = all(max(f[4][b].translation.z for f in film) - min(f[4][b].translation.z for f in film) < .004 * t for b in ('hips', 'chest', 'head'))
     if still: notes.append(note(f'the trunk and head do not rise and fall in the {kind}', 'A body that walks or trots moves up and down twice a cycle', check='fourlegs.notes'))
-    want = GAITS[kind]
+    want = {'phase': _phases(rig, info, kind)[0]}
     if len(lands) == 4:
         off = {p: ((lands[p] - lands['hind.L']) - (want['phase'][p] - want['phase']['hind.L']) + .5) % 1 - .5 for p in PAIRS}
         if max(map(abs, off.values())) > max(.09, 1.6 / n):
             order = ', '.join(f'{p} {(lands[p] - lands["hind.L"]) % 1:.2f}' for p in PAIRS if p != 'hind.L')
             notes.append(must(f'the feet do not land as in a {kind}: after the left hind foot they come at {order} of the cycle', 'A walk is left hind, left front, right hind, right front, a quarter apart; a trot moves the diagonal pairs together', check='fourlegs.notes'))
     mean = sum(share.values()) / 4
+    for s, side in (('.L', 'left'), ('.R', 'right')):
+        met = sum(_crossed(f[5]['front' + s], f[5]['hind' + s]) for f in film)
+        if met: notes.append(should(f'the two {side} legs cross in {met} frames of the {kind}: one passes through the other', 'Give a shorter stride=, or for long legs on a short body a walk whose front foot follows the hind foot sooner (fourlegs.gait does this when not told otherwise)', check='fourlegs.notes'))
     if kind == 'trot' and all(any(stand[p][i] for p in PAIRS) for i in range(n)): notes.append(should('no frame of the trot has every foot off the ground', 'In a trot there is a short moment in the air after each diagonal pair: let each foot stand under half the cycle', check='fourlegs.notes'))
     if kind == 'walk' and mean < .5: notes.append(should(f'each foot stands {mean:.0%} of the walk', 'In a walk a foot stands more than half the cycle; under that it reads as running', check='fourlegs.notes'))
     if kind == 'trot' and mean > .55: notes.append(should(f'each foot stands {mean:.0%} of the trot', 'In a trot a foot stands under half the cycle; over that it reads as a walk', check='fourlegs.notes'))
