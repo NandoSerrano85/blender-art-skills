@@ -376,7 +376,7 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
 def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0, band=False):
     """m: dict(line=, inside=, tongue=). open 0 is a line, 1 a happy open mouth. z, width and smile not given are the head's own. A head with
     a fold (.face['fold']) gets it drawn too, one line on each side in m['fold'] ('crease.L', 'crease.R'). band: fill the open mouth in
-    columns, as heads with age= or face= always do. Ask for it for a smile barely open: the plain fill folds there into a V."""
+    columns, as heads with age= or face= always do, tongue and all. Ask for it for a smile barely open: the plain fill folds there into a V."""
     F = head.face; z = F['mouth_z'] if z is None else z; width = F['mouth_width'] if width is None else width; smile = F['mouth_curve'] if smile is None else smile
     full = .4 + .6 * F['lips']
     c = lambda u: z + smile * .030 * (u * u - .45)

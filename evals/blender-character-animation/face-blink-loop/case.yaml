@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: face-blink-loop
 expected_outcome: |
-  face.blend holds an anime head whose eyes blink and whose mouth changes shape over a loop of 24 frames at 24 a second: the first and last drawing match, and the face is one mesh. face.gif or face.webp shows the loop.
+  face.blend holds an anime head whose eyes blink and whose mouth changes shape over a loop of 24 frames at 24 a second: the first and last drawing match, and the face is one mesh. face.webp shows the loop.

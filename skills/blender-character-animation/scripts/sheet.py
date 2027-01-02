@@ -53,7 +53,8 @@ def _cell(img):
 
 def strip(frames, path, pad=None):
     """frames: pictures in order (paths or Blender images), drawn or generated. All one size, each with a transparent ground. A clear
-    margin of `pad` pixels (a sixteenth of the frame) is put round every frame, so that a face seen small shows nothing of the next one."""
+    margin of `pad` pixels (a sixteenth of the frame's width) is put at both sides of every frame, so that a face seen small shows nothing
+    of the next one, and of two pixels above and below."""
     frames = list(frames)
     if not frames: raise ValueError('strip: no frames')
     cells = []
@@ -67,13 +68,13 @@ def strip(frames, path, pad=None):
             if img is not f: bpy.data.images.remove(img)
     sizes = sorted({c.shape[:2] for c in cells})
     if len(sizes) > 1: raise ValueError(f'strip: the frames are not one size ({", ".join(f"{w}x{h}" for h, w in sizes)}): draw them on one canvas, or the face jumps')
-    pad = max(2, max(sizes[0]) // 16) if pad is None else pad
-    _save(np.concatenate([np.pad(c, ((pad, pad), (pad, pad), (0, 0))) for c in cells], axis=1), path)
+    pad = max(2, sizes[0][1] // 16) if pad is None else pad
+    _save(np.concatenate([np.pad(c, ((min(pad, 2), min(pad, 2)), (pad, pad), (0, 0))) for c in cells], axis=1), path)
     out = Strip(path, len(cells), names=[os.path.splitext(os.path.basename(f.name if isinstance(f, bpy.types.Image) else f))[0] for f in frames]); out.pad = pad
     return out
 
 
-def render(parts, faces, path, size=256, margin=.08):
+def render(parts, faces, path, size=256, margin=.02):
     """A strip drawn by the kit: `parts` (drawn meshes with shape keys, as figure.expressions() returns them) seen from the front, once for
     each setting of `faces` ({key: value}, as for figure.express). A setting may also be (other_parts, {key: value}): other drawn
     parts for that one frame, as eyes built with look=(1, 0) for a glance aside. Every frame has the same window, which is kept in .box.
@@ -114,7 +115,7 @@ def render(parts, faces, path, size=256, margin=.08):
             r.filepath = os.path.join(room, f'{i:02d}.png'); bpy.ops.render.render(write_still=True, scene=sc.name); made.append(r.filepath)
         for o, was_hidden in zip(parts, hidden): o.hide_render = was_hidden
         out = strip(made, path); out.names = ['+'.join(k for k, v in f.items() if v) or ('rest' if p == asked[0][0] else f'look {i}') for i, (p, f) in enumerate(asked)]
-        px = w / r.resolution_x * out.pad, h / r.resolution_y * out.pad    # the margin that strip() adds, in the world
+        px = w / r.resolution_x * out.pad, h / r.resolution_y * min(out.pad, 2)    # the margin that strip() adds, in the world
         out.box = (cx - w / 2 - px[0], cz - h / 2 - px[1], cx + w / 2 + px[0], cz + h / 2 + px[1])
         return out
     finally:
