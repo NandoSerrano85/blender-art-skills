@@ -81,3 +81,7 @@ Still weak: the eye hollows are soft under the brow line, and the shade's edge a
 ![B with a low sun from the side, front, 3/4 and profile: the mesh's own normals above, egg normals below](side_light.jpg)
 
 Above, the skin's own normals: islands of light and shade round nose, mouth and jaw. Below, egg normals: one edge. The nose and lips then show by their outline and the drawn lines only.
+
+## The half blink
+
+`half_blink.jpg`: `grown` above, `young` below, blink at 0, .3, .5 and 1. The shut layers lie .0002 head heights under the skin; at .004, as on `Head()`, the white and iris pass through it part way and only the glints stay.

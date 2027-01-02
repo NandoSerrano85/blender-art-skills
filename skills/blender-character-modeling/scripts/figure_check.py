@@ -835,11 +835,13 @@ def face(head, parts=(), age=None, quiet=False, table=None):
     through_itself = mesh_check.self_hits(mesh, quiet=True)['inside']
     smoothed = [m.name for m in mesh.modifiers if m.type in ('SUBSURF', 'MULTIRES')] if hasattr(head, '_cut') else []
     advice = 'Take the modifier off: the skin is dense enough. For more points build it with from_cuts(segments=, levels=)'
+    remade = hasattr(head, '_cut') and len(mesh.data.vertices) != len(head.shape)      # a modifier that was applied, a remesh, a join
+    rebuild = 'It was subdivided, remeshed, joined or cut: build it again with from_cuts, with segments= and levels= for more points'
     if smoothed: notes.append(should(f'{mesh.name} carries a {smoothed[0]} modifier: subdividing a head from cuts folds the small cap at the chin\'s tip', advice))
-    if through_itself: notes.append(must(f'{through_itself} faces of {mesh.name} pass through the skin: it is folded on itself', advice if smoothed else 'Bring the control that was changed last back toward its neutral'))
+    if through_itself: notes.append(must(f'{through_itself} faces of {mesh.name} pass through the skin: it is folded on itself', advice if smoothed else rebuild if remade else 'Bring the control that was changed last back toward its neutral'))
     frame = _frame(head)
     if frame is None:
-        notes.append(note(f'{mesh.name} could not be measured: it no longer has the points figure.Head built (joined, remeshed or cut)', 'Check the face before joining or remeshing it'))
+        notes.append(note(f'{mesh.name} could not be measured: it no longer has the points figure.Head built (joined, remeshed or cut)', rebuild if remade else 'Check the face before joining or remeshing it'))
         _say(quiet, notes, '', mesh.name, 'face')
         return {'width': None, 'eye_z': None, 'limits': [], 'left_out': [o.name for o in parts if o != mesh], 'notes': notes}
     P = _own(frame, mesh); faces = [tuple(p.vertices) for p in mesh.data.polygons]
