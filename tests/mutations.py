@@ -2060,7 +2060,7 @@ FIXES = [
     ('untangle pulls crossed faces apart', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], "    for turn in range(24):", "    for turn in range(0):", 'test_modeling', 'slanted by'),
     ('a word of a name is a whole word', [x + 'finding.py' for x in (M, C, D, L, T, A, K)], "    return any(w in own or w + 's' in own for w in words)", "    return any(w in name.lower() for w in words)", 'test_modeling', 'whole word'),
     ('intake says which pieces it left facing inward', [M + 'intake.py'], "if t := kinds['hollow']: out", "if False: out", 'test_modeling', 'left facing inward'),
-    ('the thumb leaves the palm flat', [C + 'figure.py'], "turn = min(1, (t - .10) / j1)", "turn = 1", 'test_character', 'before the last crossed'),
+    ('the thumb leaves the palm flat', [C + 'figure.py'], "turn = min(1, (t - .10) / (1.6 * j1))", "turn = 1", 'test_character', 'before the last crossed'),
     ('the last crossed faces of a skin are pulled apart', [C + 'figure.py'], "    if len(mesh_check.crossing(mesh)) < .02 * len(mesh.polygons): mesh_check.untangle(mesh)", "    if False: mesh_check.untangle(mesh)", 'test_character', 'never pass through'),
     ('drape uses its own group of points', [C + 'figure.py'], "2, pin.name; c.tension", "2, 'held'; c.tension", 'test_character', 'drape leaves'),
     ('drape gives the body its settings back', [C + 'figure.py'], "        for b, thick, grip in kept: b.collision.thickness_outer, b.collision.cloth_friction = thick, grip\n", "", 'test_character', 'drape leaves'),

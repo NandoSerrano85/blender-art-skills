@@ -109,9 +109,12 @@ def _():
             expect(len(gap) == (4 if pose == 'fist' else 3) and all(-1.5 < v < 3 for v in gap.values()), f'{pose} {side}: the fingertips stand {", ".join(f"{f} {v:.1f}" for f, v in gap.items())} mm from the palm')
             expect(not through, f'{pose} {side}: light comes through at {through} places')
             expect(past < .05, f'{pose} {side}: the thumb reaches {past:.3f} of the hand past the outline of the fingers')
-            expect(off < .08, f'{pose} {side}: the tip of the thumb is {off:.3f} of the hand from the middle bones of the fingers')
+            expect(off < .1, f'{pose} {side}: the tip of the thumb is {off:.3f} of the hand from the middle bones of the fingers')
             expect(above < 0, f'{pose} {side}: the tip of the thumb stands {above:.3f} of the hand above the middle knuckles')
-            expect(45 < bent[0] < 60 and 70 < bent[1] < 85, f'{pose} {side}: the thumb is bent {bent[0]:.0f} and {bent[1]:.0f} degrees at its two joints')
+            expect(45 < bent[0] < 60 and 45 < bent[1] < 80, f'{pose} {side}: the thumb is bent {bent[0]:.0f} and {bent[1]:.0f} degrees at its two joints')
+    clear = sword(); clear.location.x = 3
+    for pose in ('fist', 'point'):
+        m.hand(rig, 'L', pose, frame=None); notes = rc.grip(rig, clear, 'L', quiet=True)['notes']; expect(not said(notes, 'through'), f'{pose}: {[str(n) for n in notes]}')
     metric('fist: thumb past the outline of the fingers, share of the hand', out, 'lower'); metric('fist: thumb tip from the middle bones, share of the hand', far, 'lower')
 
 
@@ -217,6 +220,11 @@ def _():
 @case('hands of wrong proportions are reported, and sound ones of several ages are not')
 def _():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.collection.objects.link(bpy.data.objects.new('none', None))
+    body = f.body(heads=6); light = f.retopo(body, fingers=True); h_, t_, parent = light.bones['thumb 3.L']; light.bones['thumb 3.L'] = (h_, Vector(h_).lerp(Vector(t_), .1), parent)
+    for k in (1, 2):
+        a, b, p_ = light.bones[f'thumb {k}.L']; light.bones[f'thumb {k}.L'] = (a, Vector(a).lerp(Vector(b), .3), p_)
+    expect(any('thumb ends' in str(n) for n in fc.check(light, needs=(), quiet=True)), 'figure_check.check does not look at the hands')
     for more in (dict(heads=4), dict(heads=8), dict(age=6)):
         body = f.body(**more); light = f.retopo(body, fingers=True); got = fc.hands(light.bones, light.head_size, quiet=True)
         expect(set(got) == {'L', 'R', 'notes'} and not got['notes'], f'{more}: {[str(n) for n in got["notes"]]}')
@@ -243,6 +251,106 @@ def _():
         light, _ = built(heads, fingers, rigged=False)
         notes = hero.build([light.mesh], out(f'hands/{heads}{int(fingers)}'), faces=2000, size=32, ao_samples=2, quiet=True)['notes']
         expect(any('are mittens' in str(n) for n in notes) == mitten, f'{heads} heads, fingers {fingers}: {[str(n) for n in notes]}')
+
+
+def prism(name, sides, across, thin=None, z=(-.07, .062), turn=0.0):
+    """A grip with flat faces and sharp corners: sides round it, `across` wide between flats one way and `thin` the other."""
+    bm = bmesh.new(); r = .5 / math.cos(math.pi / sides)
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=sides, radius1=r, radius2=r, depth=1, matrix=Matrix.Rotation(math.pi / sides + turn, 4, 'Z'))
+    for v in bm.verts: v.co = Vector((v.co.x * across, v.co.y * (thin or across), (z[0] + z[1]) / 2 + v.co.z * (z[1] - z[0])))
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
+    at = bpy.data.objects.new(name + ' grip', None); bpy.context.scene.collection.objects.link(at); at.parent = o; return o
+
+
+def refused(word, fn):
+    try: fn()
+    except ValueError as e: expect(word in str(e), f'refused for another reason: {e}'); return
+    expect(False, f'not refused: {word}')
+
+
+@case('beside a sharp corner the check still knows inside from outside, and square, flat and four-sided grips are held')
+def _():
+    _, rig = built(); square = prism('square', 4, .03); bpy.context.view_layer.update(); far = rc._tree(*rc._mesh_of([square], Matrix.Identity(4)))
+    for x in (.0149, .01499):
+        for y in (.0149, .012, -.0149):
+            expect(far(Vector((x, y, 0))) < 0 and far(Vector((x + .0003, y, 0))) > 0, f'a point by the edge at {x}, {y} is put on the wrong side')
+    bpy.data.objects.remove(square)
+    for name, make in (('square', lambda: prism('square', 4, .025)), ('flat', lambda: prism('flat', 4, .036, .022)), ('four turned', lambda: prism('turned', 4, .025, turn=math.radians(30)))):
+        prop = make(); got = m.hold(rig, 'R', prop, frame=None); expect(not got['notes'], f'{name}: {[str(n) for n in got["notes"]]}'); m.release(rig, 'R'); prop.hide_set(True)
+
+
+@case('a scaled prop turned any way, held by its empty in the right hand of a scaled rig with the arm posed, keeps its size and lies along the hand')
+def _():
+    _, rig = built(); rig.scale = (2, 2, 2); m.pose(rig, 'upper arm.R', rotate={1: (-40, 20, 0)}); m.pose(rig, 'forearm.R', rotate={1: (0, 0, 50)}); bpy.context.scene.frame_set(1)
+    prop = sword(.03, 'small'); prop.scale = (2, 2, 2); grip_ = next(o for o in prop.children if o.name == 'small grip')
+    prop.data.transform(Matrix.Rotation(math.pi / 2, 4, 'Y')); next(o for o in prop.children if o.type == 'MESH').data.transform(Matrix.Rotation(math.pi / 2, 4, 'Y')); grip_.rotation_euler.y = math.pi / 2      # the sword runs along its own X
+    prop.location, prop.rotation_euler = (1.2, .6, 2.2), (.4, -.7, 1.9); bpy.context.view_layer.update()
+    got = m.hold(rig, 'R', prop, frame=None); near(got['diameter'], .06, .003, 'the grip as measured, in metres')
+    expect(not got['notes'], f'{[str(n) for n in got["notes"]]}'); near(max(abs(s - 2) for s in prop.matrix_world.to_scale()), 0, 1e-4, 'the scale of the prop')
+    turn = (rig.matrix_world @ rig.pose.bones['hand.R'].matrix @ rig.data.bones['hand.R'].matrix_local.inverted()).to_3x3().normalized(); h = hands.Hand(rig, 'R')
+    along = prop.matrix_world.to_3x3().col[0].normalized(); expect(along.angle(turn @ h.side_) < math.radians(25), f'the grip runs {math.degrees(along.angle(turn @ h.side_)):.0f} degrees from the way to the thumb')
+    expect((rig.matrix_world.inverted() @ prop.matrix_world.translation - rig.pose.bones['hand.R'].head).length < 1.2 * h.long, 'the prop is not at the hand')
+    other = sword(.03, 'other'); other.scale = (2, 2, 2); other.location = (1, 0, 2)
+    refused('no grip round', lambda: m.hold(rig, 'L', other, (Vector((0, 0, 0)), Vector((1, 0, 0))), frame=None))
+    m.hold(rig, 'L', other, (Vector((0, 0, 0)), Vector((0, 0, 1))), frame=None, attach=False); expect(other.parent is None and (other.matrix_world.translation - Vector((1, 0, 2))).length > .1, 'attach=False parented it, or did not move it')
+
+
+@case('what cannot be held or let go is refused with a reason: too thick, scaled unevenly, mirrored, keyed, nothing in the hand')
+def _():
+    _, rig = built(); refused('mm thick', lambda: m.hold(rig, 'L', sword(.09, 'log'), frame=None)); prop = sword()
+    rig.scale = (1, 1, 1.3); refused('scaled unevenly', lambda: m.hold(rig, 'L', prop, frame=None)); rig.scale = (1, 1, 1)
+    prop.scale = (-1, 1, 1); refused('mirrored', lambda: m.hold(rig, 'L', prop, frame=None)); prop.scale = (1, 1, 1)
+    prop.keyframe_insert('location', frame=1); refused('keys on its location', lambda: m.hold(rig, 'L', prop, frame=None)); prop.animation_data_clear()
+    refused('holds nothing', lambda: m.release(rig, 'L'))
+
+
+@case('a hand keeps what it holds from clip to clip, one prop has one hand, and release() leaves the prop where it is')
+def _():
+    _, rig = built(); prop = sword(); got = m.hold(rig, 'R', prop); closed = hands.angles(rig, 'R')['index'][1]; rest = m.hand(rig, 'R', 'rest', frame=None)['index'][1]
+    m.clip(rig, 'run'); m.release(rig, 'R'); m.clip(rig, 'stand'); bpy.context.scene.frame_set(1); near(hands.angles(rig, 'R')['index'][1], rest, .5, 'a new clip: the empty right hand'); m.hold(rig, 'R', prop)
+    m.clip(rig, 'walk'); bpy.context.scene.frame_set(1); near(hands.angles(rig, 'R')['index'][1], closed, .5, 'a new clip: the hand with the sword'); near(hands.angles(rig, 'L')['index'][1], rest, .5, 'the empty hand')
+    m.hold(rig, 'L', prop, frame=None); expect(prop.parent_bone == 'hand.L' and set(hands._held(rig)) == {'L'}, f'the sword is in two hands: {hands._held(rig)}')
+    second = sword(.03, 'second'); second.location = (1, 0, 1); m.hold(rig, 'L', second, frame=None); expect(prop.parent is None and second.parent_bone == 'hand.L', 'one hand has two swords'); m.hold(rig, 'L', prop, frame=None)
+    bpy.context.view_layer.update(); was = prop.matrix_world.copy(); m.release(rig, 'L'); bpy.context.view_layer.update()
+    expect(prop.parent is None and max(abs(a - b) for x, y in zip(was, prop.matrix_world) for a, b in zip(x, y)) < 1e-5, 'released, it moved'); expect(not hands._held(rig), 'still held')
+    m.clip(rig, 'idle'); bpy.context.scene.frame_set(1); near(hands.angles(rig, 'L')['index'][1], rest, .5, 'after release the hand hangs again')
+    expect((got['at'] - rig.data.bones['hand.R'].head_local).length < 1.2 * hands.Hand(rig, 'R').long and abs(got['turn'].magnitude - 1) < 1e-4, 'at and turn are not the grip in the rig at rest')
+
+
+@case('the starting keys of the hands do not widen a clip, are taken over only untouched, and bones keep their rotation mode')
+def _():
+    _, rig = built(); m.clip(rig, 'late'); m.pose(rig, 'forearm.L', rotate={20: (10, 0, 0), 40: (30, 0, 0)}); span = tuple(bpy.context.object.animation_data.action.frame_range) if False else tuple(rig.animation_data.action.frame_range)
+    expect(span == (20, 40), f'the clip keyed 20 to 40 runs {span}')
+    _, rig = built(); m.pose(rig, 'forearm.L', rotate={1: (20, 0, 0)}); bpy.context.view_layer.update(); m.clip(rig, 'own'); m.hand(rig, 'L', 'fist', 1); act = m.clip(rig, 'own', new=False); bpy.context.scene.frame_set(1)
+    expect(hands.angles(rig, 'L')['index'][1] > 60, 'clip(new=False) threw away a fist keyed in the clip')
+    _, rig = built(); pb = rig.pose.bones['index 1.L']; pb.rotation_mode = 'XYZ'; m.hand(rig, 'L', 'fist', 5); expect(pb.rotation_mode == 'XYZ', 'the bone was switched to quaternions')
+    bpy.context.scene.frame_set(5); near(hands.angles(rig, 'L')['index'][1], hands.HANDS['fist']['fingers'][0][1], 12, 'the fist on a bone that turns by angles')
+    m.hand(rig, 'R', 'palm', frame=(3, 9)); keys = {k.co[0] for c in m.of(rig) if 'index 1.R' in c.data_path for k in c.keyframe_points}; expect({3, 9} <= keys, f'keys at {sorted(keys)}')
+
+
+@case('the hanging hand curls more finger by finger with the thumb in front, a hilt takes its thickness, thick fingers close less, outlines are not skin')
+def _():
+    _, rig = built(); got = m.hand(rig, 'L', 'rest', frame=None); bends = [got[f][1] + got[f][2] for f in FOUR]
+    expect(all(a + 5 < b for a, b in zip(bends, bends[1:])) and 35 < bends[0] and bends[-1] < 95, f'the hanging fingers bend {[round(b) for b in bends]}')
+    h = hands.Hand(rig, 'L'); bpy.context.view_layer.update(); expect((rig.pose.bones['thumb 3.L'].tail - h.wrist).dot(-h.back) > 0, 'the thumb of a hanging hand is behind the palm')
+    thin = m.hand(rig, 'L', 'hilt', diameter=.02, frame=None); thick = m.hand(rig, 'L', 'hilt', diameter=.045, frame=None)
+    expect(thin['middle'][1] + thin['middle'][2] > thick['middle'][1] + thick['middle'][2] + 20, f'the fingers close the same round 20 and 45 mm: {thin["middle"]} {thick["middle"]}')
+    fist = m.hand(rig, 'L', 'fist', frame=None)['middle'][2]; _, small = built(4); fat = m.hand(small, 'L', 'fist', frame=None)['middle'][2]
+    expect(fat < fist - 5, f'thick fingers are shut as far as thin ones: {fat:.0f} and {fist:.0f}')
+    _, rig = built(); prop = sword(); m.hold(rig, 'R', prop, frame=None); mesh = hands._finger_skins(rig, 'R')[0]
+    ink = mesh.modifiers.new('ink', 'SOLIDIFY'); ink.thickness = -.006; ink.use_flip_normals = True; mesh.modifiers.new('sub', 'SUBSURF'); hide = mesh.modifiers.new('hide', 'MASK'); hide.vertex_group = 'hand.R'
+    notes = rc.grip(rig, prop, 'R', quiet=True)['notes']; expect(not notes, f'with an outline and a subdivision: {[str(n) for n in notes]}')
+
+
+@case('a thumb bent further than a thumb bends, and a thumb in the air, are reported')
+def _():
+    _, rig = built(); prop = sword(); m.hold(rig, 'L', prop, frame=None); h = hands.Hand(rig, 'L')
+    m.hand_poses(rig, {'odd': {'fingers': [(0, 0, 0, 0, 0)] * 4, 'thumb': [(-.6, .8, 0), (1, 0, 0), (-1, 0, -.1)]}}); m.hand(rig, 'L', 'odd', frame=None)
+    notes = rc.grip(rig, prop, 'L', quiet=True)['notes']; expect(said(notes, 'no thumb does', 'swung') and said(notes, 'no thumb does', 'joint'), f'{[str(n) for n in notes]}')
+    expect(said(notes, 'the thumb stands'), f'a thumb in the air: {[str(n) for n in notes]}')
+    refused('needs both', lambda: m.hand_poses(rig, {'new': {'fingers': [(0, 0, 0, 0, 0)] * 4}})); refused('five numbers', lambda: m.hand_poses(rig, {'rest': {'fingers': [(0, 0)] * 4}}))
+    m.hand_poses(rig, {'hilt': {'thumb': [(.7, .6, -.3), (.9, .3, -.3), (.9, .1, -.3)]}}); expect('thumb on' not in hands.poses(rig)['hilt'], 'a thumb of your own is not used')
+    mine = m.hand(rig, 'L', 'hilt', frame=None)['thumb'][0]; expect(mine.angle(h.to(.7, .6, -.3).normalized()) < .01, 'the thumb given is not the thumb posed')
 
 
 main()

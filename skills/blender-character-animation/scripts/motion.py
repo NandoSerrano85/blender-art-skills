@@ -8,13 +8,14 @@
     m.follow(rig, ['tail.1', 'tail.2'], loop=48);  m.check_loop(rig, 48, posed=True)
     m.moments(rig, 'idle', 'moments.png')          # first, extremes, fastest, and the seam; m.foot_strip(rig, 'foot.L', 'foot.png', 1, 24) for a planted foot
 """
-import contextlib, math, os, re
+import contextlib, json, math, os, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
 import finding, joining
 from finding import must, note, should
-from hands import FINGERS, HANDS, hand, hand_poses, hold      # hands with fingers: m.hand(rig, 'L', 'fist'), m.hold(rig, 'R', sword)
+import hands
+from hands import FINGERS, HANDS, hand, hand_poses, hold, release      # hands with fingers: m.hand(rig, 'L', 'fist'), m.hold(rig, 'R', sword), m.release(rig, 'R')
 
 
 # ------------------------------------------------------------------ curves
@@ -60,13 +61,14 @@ def clip(target, name, new=True):
     if not new and old:
         if not old.is_editable: raise ValueError(f'clip: {old.name} is linked from another file, so it cannot be named here. Make it local first, or start a new clip')
         last = ad.nla_tracks[-1] if len(ad.nla_tracks) else None; st = last.strips[0] if last and len(last.strips) == 1 else None
-        if st and st.action in own and 'clip' in old and len(curves(old)) == old.get('hand keys', 0) and rig_check._automatic(st.action.name) and _keyed(st.action, st.action_slot):
+        if st and st.action in own and 'clip' in old and _hung_only(old) and rig_check._automatic(st.action.name) and _keyed(st.action, st.action_slot):
             act, its = st.action, st.action_slot; ad.nla_tracks.remove(last); ad.action = act; ad.action_slot = its
             if not old.users: bpy.data.actions.remove(old)
             old = act
             slot(named(old)); _hang(target); return old
         return slot(named(old))
     if old:
+        _settle(target)
         if rig_check._automatic(old.name) and _keyed(old, ad.action_slot): print(f'clip: {old.name} is put away with its keys and {name} starts empty. If those poses are meant to be {name}, call clip(..., "{name}", new=False) now')
         tr = ad.nla_tracks.new(); tr.name = old.name; st = tr.strips.new(old.name, int(old.frame_range[0]), old); tr.mute = True
         if st.action_slot is None and len(old.slots): st.action_slot = old.slots[0]
@@ -80,11 +82,40 @@ def clip(target, name, new=True):
 
 
 def _hang(target):
-    """A new clip of a rig with fingers starts with the hands hanging (the pose 'rest', at frame 1): a pose keyed later says otherwise."""
+    """A new clip of a rig with fingers starts with the hands hanging (the pose 'rest'), or closed round what hold() put in them: a pose keyed
+    later says otherwise. These starting keys are noted on the clip, and go along to its first frame once the clip has one (_settle)."""
     if getattr(target, 'type', None) != 'ARMATURE' or any(c.data_path.startswith(('pose.bones["index ', 'pose.bones["thumb ')) for c in of(target)): return
-    sides = [s for s in 'LR' if all(f'{f} {k}.{s}' in target.pose.bones for f in ('thumb', *FINGERS) for k in (1, 2, 3))]
-    for s in sides: hand(target, s, 'rest', 1)
-    if sides: target.animation_data.action['hand keys'] = len(curves(target.animation_data.action))
+    sides = [s for s in 'LR' if 'hand.' + s in target.pose.bones and all(f'{f} {k}.{s}' in target.pose.bones for f in ('thumb', *FINGERS) for k in (1, 2, 3))]
+    for s in sides: hands.start(target, s, 1)
+    if sides: target.animation_data.action['hang'] = json.dumps({'at': 1, 'keys': {f'{c.data_path}|{c.array_index}': c.keyframe_points[0].co[1] for c in of(target) if _finger_path(c.data_path)}})
+
+
+def _finger_path(path): return path.startswith(tuple(f'pose.bones["{f} ' for f in ('thumb', *FINGERS)))
+
+
+def _hung_only(act):
+    """Does this clip hold the starting keys of the hands and nothing else, each as it was written?"""
+    if 'hang' not in act: return not curves(act)
+    was = json.loads(act['hang']); now = curves(act)
+    return len(now) == len(was['keys']) and all(len(c.keyframe_points) == 1 and abs(c.keyframe_points[0].co[0] - was['at']) < 1e-4 and abs(c.keyframe_points[0].co[1] - was['keys'].get(f'{c.data_path}|{c.array_index}', 1e9)) < 1e-5 for c in now)
+
+
+def _settle(target):
+    """Move the starting keys of the hands to the clip's own first frame, so that they do not widen it. A key that was changed since stays."""
+    ad = getattr(target, 'animation_data', None)
+    if not ad or not ad.action or 'hang' not in ad.action: return
+    was = json.loads(ad.action['hang']); at = was['at']; all_ = of(target)
+    first = min((k.co[0] for c in all_ if not _finger_path(c.data_path) for k in c.keyframe_points), default=at)
+    if abs(first - at) < 1e-4: return
+    for c in all_:
+        value = was['keys'].get(f'{c.data_path}|{c.array_index}')
+        k = next((k for k in c.keyframe_points if abs(k.co[0] - at) < 1e-4), None)
+        if value is None or k is None or abs(k.co[1] - value) > 1e-5: continue
+        if any(abs(o.co[0] - first) < 1e-4 for o in c.keyframe_points): c.keyframe_points.remove(k)
+        else:
+            for point in (k.co, k.handle_left, k.handle_right): point.x += first - at
+        c.update()
+    ad.action['hang'] = json.dumps({**was, 'at': first})
 
 
 def key(target, path, frames, index=-1, ease='BEZIER'):
@@ -99,6 +130,7 @@ def key(target, path, frames, index=-1, ease='BEZIER'):
     for c in of(owner):
         if c.data_path == full:
             for k in c.keyframe_points: k.interpolation = ease
+    _settle(owner)
     return target
 
 
@@ -527,7 +559,7 @@ def pose(rig, bone, rotate=None, move=None, stretch=None, meant=False):
         pb.location = rest.inverted() @ Vector(v); pb.keyframe_insert('location', frame=f)
     for f, s in (stretch or {}).items():
         k = 1 / math.sqrt(max(s, 0.05)); pb.scale = (k, s, k); pb.keyframe_insert('scale', frame=f)
-    same_way(rig)
+    same_way(rig); _settle(rig)
     if turns and meant is not None: joints._mean_it(rig, {bone: turns}, meant)
     return pb
 

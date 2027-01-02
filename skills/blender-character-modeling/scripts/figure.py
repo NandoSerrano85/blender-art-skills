@@ -1124,7 +1124,7 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
         T1 = [put(.27, y * hw, ht, {me_: 1}) for y in (1, .32, -.32, -.96)]; B1 = [put(.27, y * hw, -ht * 1.15, {me_: 1}) for y in (1, .32, -.32, -.96)]; hands[T1[0]] = hands[B1[0]] = root
         digits = (('index', .46, .94, .05), ('middle', .50, 1.02, .01), ('ring', .47, .96, -.03), ('little', .41, .78, -.09)); K = [(.44, 1), (.52, .5), (.53, 0), (.505, -.5), (.43, -1)]; first = [f'{d[0]} 1.{n}' for d in digits]
         def split(i): beside = [first[j] for j in (i - 1, i) if 0 <= j < 4]; return {me_: .7, **{b: .3 / len(beside) for b in beside}}
-        T2 = [put(x, y * hw, ht * .92, split(i)) for i, (x, y) in enumerate(K)]; B2 = [put(x + .03, y * hw, -ht, split(i)) for i, (x, y) in enumerate(K)]
+        T2 = [put(x, y * hw, ht * (.80 if 0 < i < 4 else .92), split(i)) for i, (x, y) in enumerate(K)]; B2 = [put(x + .03, y * hw, -ht, split(i)) for i, (x, y) in enumerate(K)]
         a2t, a2b = put(.40, hw * 1.12, ht * .75, root), put(.40, hw * 1.12, -ht, root)
         for A, C, E, a2 in ((T0, T1, T2, a2t), (B0, B1, B2, a2b)):                      # three columns become four at the row before the knuckles, with quads only
             for i in range(3): quad(A[i], A[i + 1], C[i + 1], C[i])
@@ -1140,11 +1140,12 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
                 for j, a, b in ((j1, 0, 1), (j2, 1, 2)):
                     s = max(0, min(1, (t - j) / .22 + .5))
                     if s < 1 or j == j2: return {names[a]: 1 - s, names[b]: s} if 0 < s < 1 else {names[b if s else a]: 1}
-            for t in sorted({.10, j1 - .11, j1} | ({(j1 - .01) / 2} if j1 > .4 else set()) | {j1 + .10, j2 - .09, j2, j2 + .08, .95, 1.0}):
-                k = {.95: .72, 1.0: .38}.get(t, min(.99, 1.09 - .30 * t)) * (1 + .8 * max(0, 1 - t / j2) if root else 1); c = base + d * t * long * L; along, over = u, v      # tapered; the thumb swells into its ball at the root
+            for t in sorted(({.10, j1} if root else {.10, j1 - .11, j1}) | ({(j1 - .01) / 2} if j1 > .4 else set()) | {j1 + .10, j2 - .09, j2, j2 + .08, .95, 1.0}):
+                k = {.95: .68, 1.0: .30}.get(t, min(.99, 1.09 - .30 * t)) * (1 + .8 * max(0, 1 - t / j2) if root else 1); c = base + d * t * long * L; along, over = u, v      # tapered; the thumb swells into its ball at the root
                 if root:
-                    turn = min(1, (t - .10) / j1); way = root.lerp(d, turn).normalized(); along = (D - way * D.dot(way)).normalized(); over = way.cross(along); over = over if over.dot(v) > 0 else -over
-                now = [add(c + (along * a * r[0] + over * b * r[1]) * k * L) for a, b in signs]; w = share(t)
+                    turn = min(1, (t - .10) / (1.6 * j1)); way = root.lerp(d, turn).normalized(); along = (D - way * D.dot(way)).normalized(); over = way.cross(along); over = over if over.dot(v) > 0 else -over
+                knuckle = 1.16 if t == .10 and not root else 1      # on the back of the hand each finger starts from a knuckle, with a dip between two
+                now = [add(c + (along * a * r[0] + over * b * r[1] * (knuckle if b > 0 else 1)) * k * L) for a, b in signs]; w = share(t)
                 for i in now: hands[i] = w
                 for i in range(4):
                     if web or i not in open_: quad(last[i], last[(i + 1) % 4], now[(i + 1) % 4], now[i])
@@ -1158,7 +1159,7 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
             first_.append(finger(name, [T2[i], T2[i + 1], B2[i + 1], B2[i]], ((1, 1), (-1, 1), (-1, -1), (1, -1)), base, d, u, (fr, min(fr * 1.22, ht * 1.1)), end - x, (-.06, .43, .73), me_, [k for k in (1, 3) if (i, k) not in ((3, 1), (0, 3))]))
         for i in (1, 2, 3): a, b = first_[i - 1], first_[i]; quad(T2[i], a[1], b[3], b[0]); quad(a[1], a[2], B2[i], b[3])      # the web between two fingers, laid so that no point gets a sixth edge
         ends['hand.' + n] = ends['middle']; base = (V[T1[0]] + V[a2t] + V[a2b] + V[B1[0]]) / 4; d = (D * .72 + f * .62 - up * .30).normalized(); u = (D - d * D.dot(d)).normalized()
-        a = finger('thumb', [T1[0], a2t, a2b, B1[0]], ((-1, 1), (1, 1), (1, -1), (-1, -1)), base, d, u, (fr * 1.12, min(fr * 1.12, ht)), .40, (-.35, .36, .68), me_, [3], root=f); quad(T0[0], T1[0], a[0], a[3]); quad(T0[0], a[3], B1[0], B0[0])
+        a = finger('thumb', [T1[0], a2t, a2b, B1[0]], ((-1, 1), (1, 1), (1, -1), (-1, -1)), base, d, u, (fr * 1.12, min(fr * 1.12, ht)), .27, (-.35, .36, .68), me_, [3], root=f); quad(T0[0], T1[0], a[0], a[3]); quad(T0[0], a[3], B1[0], B0[0])
         h, t, p = more['thumb 1.' + n]; more['thumb 1.' + n] = (h - (up * .12 + D * .03) * L, t, p)      # the thumb turns about its root deep in the ball, low by the wrist
         beside = {}
         for q in F:

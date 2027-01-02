@@ -87,6 +87,8 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, target=N
     said = wrong + ([_untargeted().of(r['parts'][0].name)] if character and not aim and not wrong else [])
     said += [should(f'the hands of {p.name} are mittens, on a figure of {p["kit heads"]:.1f} heads', 'Build them with fingers: figure.retopo(body, fingers=True). Only a chibi, under 3.5 heads, keeps mittens', object=light[p].name)
              for p in parts if p.get('kit figure') == 'body' and p.get('kit heads', 0) >= 3.5 and 'index 1.L' not in p.vertex_groups]
+    said += [should(f'{p.name} is from an older kit that did not note its height in heads, so whether its mittens are meant cannot be told', 'Build it again: figure.body and figure.retopo(body, fingers=True)', object=light[p].name)
+             for p in parts if p.get('kit figure') == 'body' and not p.get('kit heads') and 'index 1.L' not in p.vertex_groups]
     faces = _faces(r['parts']) if face is None else [light.get(o, o) for o in face]
     for p, l in light.items():
         if l in faces and l.get('hero target') == 'film' and l.data.has_custom_normals: l.data.attributes.remove(l.data.attributes['custom_normal'])      # a low= mesh of the user's may have its own: a film has the mesh's

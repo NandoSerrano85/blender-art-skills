@@ -49,7 +49,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | `motion.twist(rig, 'forearm.L')` after binding: a wrist turned a quarter keeps 74% of its girth without, 78% with one twist bone, 91% with two, 95% with three. Preserve Volume fixes it only inside Blender | `rig_check.poses` |
 | The child of a stretched bone goes skewed | `motion.pose` with `stretch=` passes the stretch to child bones, and a rotated child then shears | Use stretch on end bones or for a whole-body squash | eye |
 | Every joint passes alone, and the skin tears when both arms go up or the figure sits | Two joints bend together; or a limb twists, which `stress` never does | Bind the light skin with `carry_weights`; `motion.twist` in the forearm; a corrective shape for the pose | `rig_check.poses` |
-| A held sword floats, fingers stand off it or sink into it, the thumb goes through a fist | It was placed by eye, moved or posed after it was held, or its bones turned by hand | `motion.hold(rig, 'R', sword)` takes it by its own grip; `motion.hand(rig, side, 'fist')` lays the thumb over | `rig_check.grip` |
+| A held sword floats, fingers stand off it or sink into it, the thumb goes through a fist | It was placed by eye, moved or posed after it was held, its bones turned by hand, or a guard too close to the grip point for the hand | `motion.hold(rig, 'R', sword)` takes it by its own grip; `motion.hand(rig, side, 'fist')` lays the thumb over | `rig_check.grip` |
 
 ## Keys and timing
 

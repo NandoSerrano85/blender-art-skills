@@ -12,10 +12,10 @@ and the lean toward the thumb of the bent finger. The thumb is three directions,
 toward the back of the hand). Where the thumb must lie on something (a fist, a hilt) its row says on what, and the three directions are found.
 
 The poses and the bends of rest, open and fist come from Andrew DiZenzo's anime-pilot (MIT, github.com/andrewtdiz/anime-pilot); the code is our own."""
-import json, math
+import json, math, random
 import bpy
 import finding
-from rig_check import SOFT, _finger_skins, _mesh_of, _tree
+from rig_check import SOFT, _finger_skins, _mesh_of, _tree, grip as grip_notes
 if bpy.app.version < (5, 0): raise RuntimeError(f'hands.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
@@ -27,9 +27,10 @@ RADIUS = {'index': .056, 'middle': .057, 'ring': .054, 'little': .048, 'thumb': 
 GRIP = -.01                                              # how far beyond the knuckle's own joint a held grip lies, the same share
 PALM = .095                                               # from the middle of the hand to the skin of the palm, the same share
 
-_REST = [(1.5, 21, 18, 7, 0), (0, 26, 23, 9, 0), (-1, 30, 27, 10, 0), (-2, 31, 28, 10, 0)]
-_FIST = [(1, 85, 102, 70, 0), (0, 90, 108, 65, 0), (-1, 89, 107, 65, 2), (-3, 87, 103, 65, 5)]
-_OVER = [(.83, .38, -.41), (.58, -.48, -.66), (-.50, -.86, -.09)]
+_REST = [(1.5, 24, 20, 12, 0), (0, 32, 28, 16, 0), (-1, 39, 34, 20, 0), (-2, 44, 38, 22, 0)]      # each finger curls more than the one before it: that is what reads as hanging
+_FIST = [(-4, 85, 102, 70, 0), (-1, 90, 108, 65, 0), (2, 89, 107, 65, 0), (6, 87, 103, 65, 0)]      # the knuckles fan out, so a shut finger leans back toward its neighbours
+_OVER = [(.77, .34, -.54), (.25, -.32, -.91), (.08, -.97, -.25)]
+SWING, BENDS, ROLL = 50, (60, 80), 30                    # what a thumb can do, in degrees: its first bone away from rest, its two joints, and its turn about itself
 EASE = 22                                                 # degrees less at the two outer joints for a finger twice as thick, half that at the knuckle
 HANDS = {
     'rest': {'fingers': _REST, 'thumb': [(.72, .58, -.38), (.86, .30, -.41), (.90, .14, -.41)]},        # the hand hanging at the side
@@ -37,26 +38,41 @@ HANDS = {
     'open': {'spread': (6.5, .5, -5.5, -12), 'bend': (70, 80, 50), 'share': (.75, .95, 1.10, 1.25),
              'thumb': [(.60, .78, -.18), (.74, .66, -.14), (.80, .59, -.11)], 'thumb closed': [(.62, .50, -.60), (.80, .05, -.60), (.75, -.30, -.59)]},
     'palm': {'fingers': [(3, 3, 5, 3, 0), (0, 2, 4, 3, 0), (-3, 3, 5, 4, 0), (-7, 6, 8, 5, 0)], 'thumb': [(.72, .68, -.15), (.90, .42, -.08), (.95, .31, -.02)]},
-    # the thumb of a closed hand lies across the middle bones of the first two fingers: its directions were found once, on a hand of six heads, by a
-    # search over all three bones (its two joints bend 55 and 80 degrees). 'eases': on a hand with thicker fingers the folded ones close that much less
+    # the thumb of a closed hand lies across the front of the first finger: its directions were found once, on a hand of six heads, by a search over
+    # all three bones (the first swings 50 degrees from rest, the joints bend 55 and 56). 'eases': thicker fingers, folded ones close that much less
     'fist': {'fingers': _FIST, 'thumb': _OVER, 'eases': True},
     'point': {'fingers': [(2, 6, 8, 5, 0), *_FIST[1:]], 'thumb': _OVER, 'eases': True},
-    'hilt': {'spread': (1, 0, -1, -3), 'diameter': .032, 'thumb on': ('index', 3, .3)},     # the bends are worked out from the thickness of the grip
+    # a hook: a bag's handle, a mug's ear, a ledge. The fingers hang over it, the thumb stays along the hand. Set it with hand(), put the thing there yourself
+    'hook': {'fingers': [(0, 10, 85, 55, 0), (0, 12, 88, 58, 0), (0, 14, 90, 58, 0), (-1, 16, 92, 60, 0)], 'thumb': [(.80, .55, -.25), (.93, .30, -.22), (.96, .20, -.18)]},
+    'hilt': {'spread': (-4, -1, 2, 6), 'diameter': .032, 'thumb on': ('index', 3, .3)},     # the bends are worked out from the thickness of the grip
 }
 
 
 # ------------------------------------------------------------------ the hand as the rig has it
 def poses(rig):
     """The table for this rig: HANDS, with what hand_poses wrote on the rig in place of its entries."""
-    own = json.loads(rig.get('hand poses', '{}'))
-    return {k: {**HANDS.get(k, {}), **own.get(k, {})} for k in {*HANDS, *own}}
+    own = json.loads(rig.get('hand poses', '{}')); out = {k: {**HANDS.get(k, {}), **own.get(k, {})} for k in {*HANDS, *own}}
+    for k, v in own.items():                                    # a thumb of your own is the thumb that is used
+        if 'thumb' in v:
+            for other in ('thumb on', 'thumb closed'):
+                if other not in v: out[k].pop(other, None)
+    return out
 
 
 def hand_poses(rig, table):
     """A character's own poses, kept on the rig: {'rest': {'fingers': [...]}, 'wave': {'fingers': [...], 'thumb': [...]}}. A pose replaces only
-    the entries it names; a new name starts empty."""
+    the entries it names; a new name needs 'fingers' (four rows of five numbers: spread, three bends, lean) and 'thumb' (three directions)."""
     own = json.loads(rig.get('hand poses', '{}'))
-    for k, v in table.items(): own[k] = {**own.get(k, {}), **v}
+    number = lambda v: isinstance(v, (int, float))
+    rows = lambda v, many, long: isinstance(v, (list, tuple)) and len(v) == many and all(isinstance(r, (list, tuple)) and len(r) == long and all(map(number, r)) for r in v)
+    for k, v in table.items():
+        odd = [e for e in v if e not in ('fingers', 'thumb', 'thumb closed', 'thumb on', 'spread', 'bend', 'share', 'diameter', 'eases')]
+        if odd: raise ValueError(f'hand_poses: the pose {k!r} has no entry {odd[0]!r}')
+        if 'fingers' in v and not rows(v['fingers'], 4, 5): raise ValueError(f'hand_poses: the pose {k!r} needs four rows of five numbers under fingers (index to little: spread, three bends, lean)')
+        for e in ('thumb', 'thumb closed'):
+            if e in v and not (rows(v[e], 3, 3) and all(any(r) for r in v[e])): raise ValueError(f'hand_poses: the pose {k!r} needs three directions under {e} (along the hand, toward the thumb, toward the back)')
+        if k not in HANDS and k not in own and not ('fingers' in v and 'thumb' in v): raise ValueError(f'hand_poses: the new pose {k!r} needs both fingers and thumb')
+        own[k] = {**own.get(k, {}), **v}
     rig['hand poses'] = json.dumps(own)
     return rig
 
@@ -161,7 +177,23 @@ def _fat(rig, side, h):
     return max(1.0, sum(far) / len(far) / (.045 * h.long)) if far else 1.0
 
 
-def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0):
+def _thumb_frames(h, dirs, face=None):
+    """The turn of each of the thumb's three bones from rest, for their directions. face: where the pad is to look; the whole thumb rolls toward it
+    about its first bone, up to ROLL degrees (left to the shortest swing, the roll is chance)."""
+    before = Matrix.Identity(3); out = []
+    for k, (d, (head, tail)) in enumerate(zip(dirs, h.bones['thumb'])):
+        rest = (tail - head).normalized(); G = (before @ rest).rotation_difference(d).to_matrix() @ before
+        if k == 0 and face is not None:
+            flat = lambda v: v - d * v.dot(d)
+            pad = -h.back - h.side_; pad = flat(G @ (pad - rest * pad.dot(rest))); want = flat(face)          # at rest the pad looks to the palm and the little finger
+            if pad.length > 1e-5 and want.length > 1e-5:
+                turn = math.atan2(pad.cross(want).dot(d), pad.dot(want)); most = math.radians(ROLL)
+                G = Matrix.Rotation(max(-most, min(most, turn)), 3, d) @ G
+        before = G; out.append(G)
+    return out
+
+
+def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0, aim=3.0):
     """Three directions that lay the thumb's tip on a finger (or the grip it wraps) from outside, through nothing. on: (finger, bone 1 to 3, how far
     along it). fingers: the joint points of the four fingers as posed. prop: (centre, axis, radius) that the thumb goes round too."""
     finger, k, t = on; P = fingers[finger]; spot = P[k - 1].lerp(P[k], t); thick = {f: r * fat for f, r in RADIUS.items()}
@@ -172,11 +204,13 @@ def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0):
     rt = thick['thumb'] * h.long; target = spot + out * (rt + thick[finger] * h.long) * .92
     lens = [(tail - head).length for head, tail in h.bones['thumb']]; base = h.bones['thumb'][0][0]
 
+    easy = (h.bones['thumb'][0][1] - base).normalized()
+
     def cost(angles):
         dirs = [h.to(math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)) for a, e in angles]
         pts = [base]
         for d, n in zip(dirs, lens): pts.append(pts[-1] + d * n)
-        tip = pts[2].lerp(pts[3], .75); c = 3 * (tip - target).length / h.long
+        tip = pts[2].lerp(pts[3], .75); c = aim * (tip - target).length / h.long
         for i in range(3):
             a, b = pts[i], pts[i + 1]; r = rt * (1.15, 1.0, .9)[i]
             if i:                                              # the first bone lies in the ball of the thumb, against the palm
@@ -189,15 +223,20 @@ def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0):
                     v = a.lerp(b, s) - centre; c += 20 * max(0, radius + r * .9 - (v - axis * v.dot(axis)).length) / h.long
         F = fingers['index']                                  # and it lies against the hand, not in a loop beside it
         c += .6 * max(0, min(_near(pts[2], pts[2], F[j], F[j + 1]) for j in range(3)) - (rt + thick['index'] * h.long)) / h.long
-        for i in (0, 1): c += .10 * max(0, 1 - dirs[i].dot(dirs[i + 1]) - .25)       # no joint of the thumb folds past about 40 degrees for free
+        for i in (0, 1): c += .30 * max(0, 1 - dirs[i].dot(dirs[i + 1]) - .25)       # no joint of the thumb folds past about 40 degrees for free: folded hard, its skin crumples
         c += .25 * (1 - dirs[2].dot(-h.side_))                 # the tip points across, toward the little finger
         c += .35 * max(0, 1 - dirs[2].dot(dirs[1]) - .4) + .12 * (1 - dirs[0].dot(h.to(.64, .55, -.54).normalized()))
+        c += 50 * max(0, dirs[0].angle(easy) - math.radians(SWING))          # hard limits: past them it is not a thumb any more
+        for i, most in enumerate(BENDS): c += 50 * max(0, dirs[i].angle(dirs[i + 1]) - math.radians(most))
+        turn = dirs[0].cross(dirs[1]), dirs[1].cross(dirs[2]); c += 4 * max(0, -turn[0].dot(turn[1]))        # and its joints do not bend against each other
         if skin: c += skin(dirs, pts)
         return c, dirs
 
     found = None                                               # a search from several starts, or it stops beside the first obstacle
-    for start in (((40, -40), (5, -40), (-30, -25)), ((30, -55), (-10, -55), (-60, -30)), ((20, -35), (-40, -55), (-80, -20)), ((50, -55), (10, -70), (-40, -50)),
-                  ((45, -55), (-60, -45), (-90, -10)), ((20, -65), (-45, -60), (-100, 10)), ((60, -45), (-20, -70), (-80, -30))):
+    rnd = random.Random(1)                                     # the same throws every time, so the same hand gives the same thumb
+    for start in [((40, -40), (5, -40), (-30, -25)), ((30, -55), (-10, -55), (-60, -30)), ((20, -35), (-40, -55), (-80, -20)), ((50, -55), (10, -70), (-40, -50)),
+                  ((45, -55), (-60, -45), (-90, -10)), ((20, -65), (-45, -60), (-100, 10)), ((60, -45), (-20, -70), (-80, -30)),
+                  *[tuple((rnd.uniform(-60, 80), rnd.uniform(-80, 20)) for _ in range(3)) for _ in range(24)]]:
         best = [[math.radians(a), math.radians(e)] for a, e in start]; have = cost(best)[0]; step = math.radians(20)
         while step > math.radians(.4):
             moved = False
@@ -213,16 +252,19 @@ def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0):
 
 # ------------------------------------------------------------------ a prop in the hand
 def _grip_of(prop, grip):
-    """The grip of a prop in its own space, as a frame: origin at the middle of the grip, Z along it toward the thumb's side, X the way the
-    knuckles look. grip: an empty parented to the prop, or (point, axis) in the prop's own space; left out, its child empty called 'grip'."""
+    """The grip of a prop in its own space: (point, axis, ahead). The axis runs along the grip toward the thumb's side; ahead is the way the
+    knuckles look. grip: an empty parented to the prop (its Z the axis, its X ahead), or (point, axis) or (point, axis, ahead) in the prop's
+    own space, where ahead left out is the prop's own X (its -Y for a grip that runs along X); left out altogether, its child empty 'grip'."""
     if grip is None:
         grip = next((o for o in prop.children if o.type == 'EMPTY' and finding.named(o.name, 'grip')), None)
         if grip is None: raise ValueError(f'hold: {prop.name} says nowhere where it is held: give grip=(point, axis) in its own space, or parent an empty called grip to it, its Z along the grip')
     if isinstance(grip, bpy.types.Object):
         bpy.context.view_layer.update(); M = prop.matrix_world.inverted() @ grip.matrix_world
-        return Matrix.LocRotScale(M.translation, M.to_quaternion(), None)
+        return M.translation.copy(), M.col[2].to_3d().normalized(), M.col[0].to_3d().normalized()
     point, axis = Vector(grip[0]), Vector(grip[1]).normalized()
-    return Matrix.LocRotScale(point, axis.to_track_quat('Z', 'Y'), None)
+    ahead = Vector(grip[2]).normalized() if len(grip) > 2 else Vector((1, 0, 0) if abs(axis.x) < .95 else (0, -1, 0))
+    if abs(ahead.dot(axis)) > .99: raise ValueError(f'hold: the third direction of grip= runs along the grip of {prop.name}: give one across it')
+    return point, axis, ahead
 
 
 def _thickness(far, centre, axis, reach):
@@ -274,15 +316,30 @@ def _close(h, finger, spread, skin, far, give):
 def hold(rig, side, prop, grip=None, frame=1, meshes=None, attach=True):
     """Put a prop in a hand: its grip goes across the palm, and the fingers close until their skin touches it. grip: see _grip_of. meshes: the
     skin of the hand (default: what is bound to the rig with these fingers). attach: parent the prop to the hand bone, so that it goes with it.
-    Keys the fingers at `frame` (None: sets them only). Returns {'diameter' in the rig's units, 'matrix': the prop's world matrix, 'rows'}.
-    Check it with rig_check.grip(rig, prop, side)."""
+    Keys the fingers at `frame` (None: sets them only); the prop itself is on the hand at every frame, not from that one on. Every clip started
+    later holds it too, until release(). One prop has one hand. Returns {'diameter' of the grip in metres, 'matrix': the prop's world matrix,
+    'rows', 'at' and 'turn': the grip in the rig's rest space, as motion.socket takes them, 'notes': what rig_check.grip says}."""
     h = Hand(rig, side); meshes = list(meshes or _finger_skins(rig, side))
     if not meshes: raise ValueError(f'hold: no mesh bound to {rig.name} carries the fingers of side {side!r}: bind the body first (motion.bind_auto)')
     parts = [o for o in (prop, *prop.children_recursive) if o.type == 'MESH']
     if not parts: raise ValueError(f'hold: {prop.name} has no mesh')
-    local = _grip_of(prop, grip); bpy.context.view_layer.update()
-    V, F = _mesh_of(parts, local.inverted() @ prop.matrix_world.inverted())      # the prop in the grip's frame, in world sizes
-    size = rig.matrix_world.to_scale()[0]; V = [v / size for v in V]
+    cure = 'apply the scale first (Object > Apply > Scale, or bpy.ops.object.transform_apply(location=False, rotation=False))'
+    bpy.context.view_layer.update(); sizes = rig.matrix_world.to_scale()
+    if rig.matrix_world.determinant() < 0 or max(sizes) - min(sizes) > 1e-3 * max(map(abs, sizes)): raise ValueError(f'hold: {rig.name} is mirrored or scaled unevenly: {cure}')
+    ad = prop.animation_data; bag = next((s.channelbag(ad.action_slot) for layer in ad.action.layers for s in layer.strips if s.channelbag(ad.action_slot)), None) if ad and ad.action and ad.action_slot else None
+    moved = [c.data_path for c in (bag.fcurves if bag else ()) if c.data_path in ('location', 'rotation_euler', 'rotation_quaternion', 'rotation_axis_angle', 'scale')]
+    if prop.constraints or moved: raise ValueError(f'hold: {prop.name} has {"a constraint" if prop.constraints else "keys on its " + moved[0]}, which would carry it out of the hand: remove them first, or hold an empty prop that wears it')
+    for other, was in _held(rig).items():                        # one prop has one hand, and one hand one prop
+        if other == side and was['prop'] != prop.name or other != side and was['prop'] == prop.name:
+            print(f'hold: {was["prop"]} leaves the hand on side {other}' + (f' for the one on side {side}' if other != side else f', which takes {prop.name}')); release(rig, other)
+    point, axis_, ahead = _grip_of(prop, grip); W = prop.matrix_world.copy()
+    if W.determinant() < 0: raise ValueError(f'hold: {prop.name} is mirrored: {cure}')
+    at_, turned, scaled = W.decompose(); rigid = Matrix.LocRotScale(at_, turned, None)
+    if any(abs(x) > 1e-4 for row in rigid @ Matrix.Diagonal(scaled).to_4x4() - W for x in row): raise ValueError(f'hold: {prop.name} is sheared by a parent that is scaled unevenly: {cure} on the parent')
+    way = (rigid.inverted() @ W).to_3x3(); z = (way @ axis_).normalized(); x = way @ ahead; x = (x - z * x.dot(z)).normalized()
+    local = Matrix((x, z.cross(x), z)).transposed().to_4x4(); local.translation = rigid.inverted() @ (W @ point)      # the grip's frame, in the prop's space without its scale
+    V, F = _mesh_of(parts, local.inverted() @ rigid.inverted())      # the prop in the grip's frame, in world sizes
+    size = sizes[0]; V = [v / size for v in V]
     r = _thickness((V, F), Vector(), Vector((0, 0, 1)), .45 * h.long)
     if r > .22 * h.long: raise ValueError(f'hold: the grip of {prop.name} is {2 * r * size * 1000:.0f} mm thick, and this hand closes round up to {.45 * h.long * size * 1000:.0f} mm')
     centre, axis, _ = grip_place(rig, side, 2 * r); skin = _skin(rig, side, meshes); give = .0012 / size
@@ -295,49 +352,106 @@ def hold(rig, side, prop, grip=None, frame=1, meshes=None, attach=True):
     M = Matrix.Translation(centre) @ turn.to_4x4(); far = _tree([M @ v for v in V], F)
     P = poses(rig)['hilt']; out = {f: _close(h, f, s, skin, far, give) for f, s in zip(FINGERS, P['spread'])}
     laid = {f: _lay(h, f, [d for d, _ in _finger(h, f, out[f])]) for f in FINGERS}
-    rest = [(tail - head).normalized() for head, tail in h.bones['thumb']]; own = [[(p, 1.0) for p in skin[f'thumb {k}.{side}']] for k in (1, 2, 3)]
-    for o in meshes:                                          # the ball of the thumb is shared with the palm: those points go part of the way
-        T = rig.matrix_world.inverted() @ o.matrix_world; at = o.vertex_groups.get(f'thumb 1.{side}')
-        own[0] += [(T @ v.co, g.weight) for v in o.data.vertices for g in v.groups if at and g.group == at.index and .3 < g.weight <= .6]
-    own = [pts[::max(1, len(pts) // 40)] for pts in own]
-    posed = []                                                # the four fingers' own skin as it is closed, to rest the thumb on
+    moves = {}                                                # the four fingers as closed: for each bone, where it went and how it turned
     for f in FINGERS:
         _, a_rest = h.flat(f)
         for k, ((d, a), (head, tail)) in enumerate(zip(_finger(h, f, out[f]), h.bones[f])):
-            G = _basis(d, a) @ _basis((tail - head).normalized(), a_rest).transposed(); posed += [laid[f][k] + G @ (p - head) for p in skin[f'{f} {k + 1}.{side}']]
-    on_fingers = KDTree(len(posed))
-    for i, p in enumerate(posed): on_fingers.insert(p, i)
+            moves[f'{f} {k + 1}.{side}'] = (laid[f][k], _basis(d, a) @ _basis((tail - head).normalized(), a_rest).transposed(), head)
+
+    def as_posed(p, shares, moves):
+        """A point of the skin at rest, carried the way the armature carries it: by each bone by its share."""
+        return p + sum(((at + G @ (p - head) - p) * w for n, w in shares if n in moves for at, G, head in (moves[n],)), Vector())
+
+    own = [[], [], []]; on_V = []; on_F = []                  # the thumb's skin, bone by bone, and the skin of the closed fingers
+    for o in meshes:
+        T = rig.matrix_world.inverted() @ o.matrix_world; at = {g.index: g.name for g in o.vertex_groups}; number = {}
+        for v in o.data.vertices:
+            shares = [(at.get(g.group, ''), g.weight) for g in v.groups]; total = sum(w for _, w in shares) or 1.0
+            shares = [(n, w / total) for n, w in shares]; name, most = max(shares, key=lambda x: x[1], default=('', 0.0))
+            if name in moves and most > .3: number[v.index] = len(on_V); on_V.append(as_posed(T @ v.co, shares, moves))
+            w = [dict(shares).get(f'thumb {k}.{side}', 0.0) for k in (1, 2, 3)]; k = max(range(3), key=w.__getitem__)
+            if w[k] > .3: own[k].append((T @ v.co, [(f'thumb {i + 1}.{side}', x) for i, x in enumerate(w) if x]))
+        o.data.calc_loop_triangles()
+        on_F += [tuple(number[i] for i in tri.vertices) for tri in o.data.loop_triangles if all(i in number for i in tri.vertices)]
+    own = [pts[::max(1, len(pts) // 200)] for pts in own]; closed = _tree(on_V, on_F)
+    on_fingers = KDTree(len(on_V))
+    for i, p in enumerate(on_V): on_fingers.insert(p, i)
     on_fingers.balance()
 
     def on_grip(q):
         """How far q is from the round of the grip itself, whatever else the prop has."""
         v = q - centre; return abs((v - axis * v.dot(axis)).length - r)
 
+    worst = []                                                # how far each part of the thumb is inside something, as last measured
+
     def measured(dirs, joints):
-        """How deep the thumb's own skin is inside the prop (the three bones summed), and how far its tip is from anything to rest on."""
-        before = Matrix.Identity(3); deep = off = 0.0
-        for k, (d, pts) in enumerate(zip(dirs, own)):
-            G = (before @ rest[k]).rotation_difference(d).to_matrix() @ before; before = G; head = h.bones['thumb'][k][0]
-            now = [p + (joints[k] + G @ (p - head) - p) * w for p, w in pts]; ds = [far(q) for q in now]
-            if ds: deep += max(0.0, -min(ds) - give)
+        """How deep the thumb's own skin is inside the prop and the fingers (the three bones summed), and how far its tip is from anything to rest on."""
+        deep = off = 0.0; worst.clear(); turned = _thumb_frames(h, dirs, centre - joints[1])
+        bones = {f'thumb {k + 1}.{side}': (joints[k], G, h.bones['thumb'][k][0]) for k, G in enumerate(turned)}
+        for k, pts in enumerate(own):
+            now = [as_posed(p, shares, bones) for p, shares in pts]; ds = [far(q) for q in now]
+            if ds: worst.append(-min(ds)); deep += max(0.0, worst[-1] - give)
+            if k and ds: worst.append(-min(closed(q) for q in now)); deep += max(0.0, worst[-1] - give)
             if k == 2 and ds: off = min(min(on_fingers.find(q)[2], on_grip(q) + .004 / size) for q in now)      # the fingers first, else the grip: resting on a guard is not a hold
         return deep, off
 
-    for inside, loose in ((60, 60), (150, 90)):                # the second, stricter pair only where the first leaves the tip in the air: a thin grip
+    found = None
+    for inside, loose, aim in ((60, 60, 3), (150, 90, 3), (400, 120, .5), (150, 300, .3)):      # further tries only where the first leaves the tip in the air or in something: thin grips, small figures
         def real(dirs, joints):
             deep, off = measured(dirs, joints); return (inside * deep + loose * off) / h.long
-        out['thumb'] = _thumb_on(h, P['thumb on'], laid, (centre, axis, r), real)
+        dirs = _thumb_on(h, P['thumb on'], laid, (centre, axis, r), real, aim=aim)
         joints = [h.bones['thumb'][0][0]]
-        for d, (head, tail) in zip(out['thumb'], h.bones['thumb']): joints.append(joints[-1] + d * (tail - head).length)
-        tip = measured(out['thumb'], joints)[1]
-        if tip <= .0025 / size: break                          # resting on a finger
+        for d, (head, tail) in zip(dirs, h.bones['thumb']): joints.append(joints[-1] + d * (tail - head).length)
+        tip = measured(dirs, joints)[1]; bad = 3 * max(0.0, max(worst, default=0.0) - .002 / size) + max(0.0, tip - .0025 / size)
+        if found is None or bad < found[0]: found = (bad, dirs)
+        if bad <= 0: break                          # resting on a finger or the grip, through neither
+    out['thumb'] = found[1]
+    out['face'] = centre - (h.bones['thumb'][0][0] + out['thumb'][0] * (h.bones['thumb'][0][1] - h.bones['thumb'][0][0]).length)
     _key(rig, side, h, out, frame)
     bpy.context.view_layer.update(); bone = rig.pose.bones['hand.' + side]
     world = rig.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted() @ M @ Matrix.Scale(1 / size, 4) @ local.inverted()
     if attach:
         prop.parent, prop.parent_type, prop.parent_bone = rig, 'BONE', 'hand.' + side; bpy.context.view_layer.update()
-    loc, rot, _ = world.decompose(); prop.matrix_world = Matrix.LocRotScale(loc, rot, prop.matrix_world.to_scale()); bpy.context.view_layer.update()
-    return {'diameter': 2 * r * size, 'matrix': prop.matrix_world.copy(), 'rows': out}
+    loc, rot, _ = world.decompose(); prop.matrix_world = Matrix.LocRotScale(loc, rot, scaled); bpy.context.view_layer.update()
+    if attach:
+        kept = {k: [list(v) for v in out[k]] if k == 'thumb' else list(out[k]) for k in (*FINGERS, 'thumb', 'face')}
+        rig['held'] = json.dumps({**_held(rig), side: {'prop': prop.name, 'rows': kept}})
+    try: notes = grip_notes(rig, prop, side, meshes=meshes, quiet=True)['notes']
+    except ValueError as e: notes = []; print(f'hold: done, but not checked. {e}')      # a modifier the check cannot see past: the prop is held all the same
+    finding.show(notes, '  ')
+    return {'diameter': 2 * r * size, 'matrix': prop.matrix_world.copy(), 'rows': out, 'at': M.translation.copy(), 'turn': M.to_quaternion(), 'notes': notes}
+
+
+def _held(rig):
+    """{side: {'prop': name, 'rows'}}: what hold() has put in this rig's hands and is still there."""
+    out = json.loads(rig.get('held', '{}'))
+    return {s: v for s, v in out.items() if (o := bpy.data.objects.get(v['prop'])) is not None and o.parent == rig and o.parent_bone == 'hand.' + s}
+
+
+def _held_rows(rig, side):
+    was = _held(rig).get(side)
+    if not was: return None
+    return {k: [Vector(v) for v in r] if k == 'thumb' else Vector(r) if k == 'face' else tuple(r) for k, r in was['rows'].items()}
+
+
+def start(rig, side, frame):
+    """How a new clip begins for this hand: closed round what it holds, or hanging."""
+    rows = _held_rows(rig, side)
+    if rows is None: hand(rig, side, 'rest', frame)
+    else: _key(rig, side, Hand(rig, side), rows, frame)
+
+
+def release(rig, side, frame=None):
+    """Let go of what the hand holds: the prop stays where it is now, and no longer follows the hand. frame: look there first, and key the
+    hanging hand at it. The prop was on the hand at every frame before this call and is on it at none after: keyed hand-overs are not made here."""
+    was = _held(rig).get(side)
+    if not was: raise ValueError(f'release: the hand of {rig.name} on side {side!r} holds nothing')
+    if frame is not None: bpy.context.scene.frame_set(frame)
+    bpy.context.view_layer.update(); prop = bpy.data.objects[was['prop']]; W = prop.matrix_world.copy()
+    prop.parent, prop.parent_bone = None, ''; prop.parent_type = 'OBJECT'; prop.matrix_world = W
+    left = _held(rig); left.pop(side, None); rig['held'] = json.dumps(left)
+    if frame is not None: hand(rig, side, 'rest', frame)
+    return prop
 
 
 # ------------------------------------------------------------------ a pose on the rig
@@ -363,6 +477,8 @@ def rows(rig, side, pose, curl=0.0, diameter=None):
         out['thumb'] = _thumb_on(h, P['thumb on'], laid, prop, fat=_fat(rig, side, h))
     elif 'thumb closed' in P: out['thumb'] = [h.to(*a).normalized().slerp(h.to(*b).normalized(), curl) for a, b in zip(P['thumb'], P['thumb closed'])]
     else: out['thumb'] = [h.to(*a).normalized() for a in P['thumb']]
+    if P.get('eases'): out['face'] = h.back.copy()            # a closed hand's thumb lies in front of the fingers: its pad looks back at them
+    elif prop: out['face'] = prop[0] - (h.bones['thumb'][0][0] + out['thumb'][0] * (h.bones['thumb'][0][1] - h.bones['thumb'][0][0]).length)
     return out
 
 
@@ -381,14 +497,15 @@ def _key(rig, side, h, want, frame):
             rest = (tail - head).normalized(); G = _basis(d, axis) @ _basis(rest, a).transposed()
             local[f'{f} {k + 1}.{side}'] = before.inverted() @ G; before = G
     before = Matrix.Identity(3)
-    for k, (d, (head, tail)) in enumerate(zip(want['thumb'], h.bones['thumb'])):      # each bone swings the shortest way from where its parent carries it
-        rest = (tail - head).normalized(); G = (before @ rest).rotation_difference(d).to_matrix() @ before
+    for k, G in enumerate(_thumb_frames(h, want['thumb'], want.get('face'))):
         local[f'thumb {k + 1}.{side}'] = before.inverted() @ G; before = G
     frames = [] if frame is None else frame if isinstance(frame, (list, tuple, range)) else [frame]
     for name, L in local.items():
-        pb = rig.pose.bones[name]; rest = pb.bone.matrix_local.to_3x3(); pb.rotation_mode = 'QUATERNION'
-        pb.rotation_quaternion = (rest.inverted() @ L @ rest).to_quaternion()
-        for f in frames: pb.keyframe_insert('rotation_quaternion', frame=f)
+        pb = rig.pose.bones[name]; rest = pb.bone.matrix_local.to_3x3(); q = (rest.inverted() @ L @ rest).to_quaternion()
+        if pb.rotation_mode == 'QUATERNION': pb.rotation_quaternion = q; path = 'rotation_quaternion'      # a bone that turns by angles keeps doing so, or its older keys would stop counting
+        elif pb.rotation_mode == 'AXIS_ANGLE': axis, angle = q.to_axis_angle(); pb.rotation_axis_angle = (angle, *axis); path = 'rotation_axis_angle'
+        else: pb.rotation_euler = q.to_euler(pb.rotation_mode, pb.rotation_euler); path = 'rotation_euler'
+        for f in frames: pb.keyframe_insert(path, frame=f)
 
 
 def angles(rig, side):
