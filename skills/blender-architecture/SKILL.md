@@ -45,6 +45,25 @@ hc.check(); print(house.triangles(made), 'triangles')
 
 Big shapes: an L with a second gable, not one rectangle. Middle: porch, chimneys, roof overhang, another finish upstairs. Small: sills, lintels, gutter, downpipe, panelled door, bars in the windows (the kit makes these). At thumbnail size the roof and the gable must read first. Steeper roofs (40 to 50 degrees) read as older and kinder.
 
+## A modular kit: pieces on a grid
+
+For a town of many houses or a game level: `kit` builds pieces of 2 by 2 m cells and 3 m storeys (walls, corners, floor, roof, step) with one trim sheet, and places instances from a small text plan (`kit.read` has the form; `examples/town.py` one of each).
+
+```python
+import kit, kit_check as kc
+plan = """
+house a at 0,0
+level 0
+  ###
+  ###
+  south .D.  north W.W  west W.  east .W
+  roof 0..2 0..1 at 1 ridge x
+"""
+made = kit.place(plan); kc.check(made)          # gaps, overlaps, T joins, normals and dirt across seams, off the grid, holes, texel size
+```
+
+`kit.trim(strips)` changes the sheet (do it before the pieces are made), `kit.make(name)` builds one piece, `kit.piece(obj, cell)` makes one of your own mesh. A piece's origin is the middle of its cell's floor, so a quarter turn keeps it in its cell. Roofs are two cells deep; no valley pieces yet.
+
 ## What you get
 
 One empty of the house's name; under it a mesh per thing: `walls` (one closed mesh, no T joins), `plinth`, `floor`, `ceiling`, `frame`, `glass`, `leaf` (its origin at the hinge; `rotation_euler.z = leaf['house opens'] * angle` opens it: an outer door inward, an inner one away from the side it sits flush with), `handle`, `curtain`, `sill`, `lintel`, `roof`, `ridge`, `valley`, `flashing`, `fascia`, `gutter`, `downpipe`, `chimney`, `stair`, `porch`, `coping`. `obj['house']` holds the kind. A second `build` of one name makes `cottage.001` and keeps the first: use `made['root'][0]`, not the name. Materials are `house brick`, `house tile` and so on (a material of that name that is there already is used as it is), with small pictures at true size; UVs are in metres of the face, so another picture of the same size drops in (`house.uv_true(obj)` after an edit).
@@ -55,7 +74,6 @@ One empty of the house's name; under it a mesh per thing: `walls` (one closed me
 - **Two tones:** first `house.drawn(share=.15)`: brick and tile as a draughtsman hints at them. Then `toon.toon` of blender-cel-shading per `house` material, those pictures as `picture=` (save them to files first), `house.fade` on the brick and tile materials, and `toon.ink` on every part but the glass. The repository's `examples/cottage.py` does both looks.
 - **Game:** export the plain materials, before any two-tone material is put on: `export.prop(made['root'][0], 'cottage.glb')` of blender-export. The drawn pictures go with them; a two-tone material would arrive black and glowing white. If it says the brick of the walls "does not arrive as it looks", see `references/lessons.md`. `build(..., bevel=False)` saves about a seventh of the triangles. Glass is transmissive; many engines want their own glass. There are no collision shapes or levels of detail.
 - Cost: the example is about 50 meshes, 14 materials and 56 draw calls, and `build` shares no mesh between houses. For a game, join what never moves, keep `leaf` apart, and place like houses as linked copies.
-- Small kits of wall pieces on a grid are not here yet.
 
 ## Check
 
