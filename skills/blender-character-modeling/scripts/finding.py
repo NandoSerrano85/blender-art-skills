@@ -70,6 +70,65 @@ def heroes(objects):
     return out
 
 
+TARGETS = ('game', 'drawn', 'film')       # what a character is built for (blender-art-director, references/targets.md); the first is the usual one
+
+
+def target(value):
+    """value when it is a target, or None for none; anything else is refused."""
+    if value is not None and value not in TARGETS: raise ValueError(f'target is one of {", ".join(TARGETS)}, not {value!r}')
+    return value
+
+
+# A character is what somebody said is one: a target stated (obj['hero target']), or the mark the kit leaves on what figure.Head and
+# figure.body build (obj['kit figure']: 'head' or 'body'). Nothing is guessed from names: a cliff face with a cave mouth is a landscape.
+def is_character(objects): return any(o.get('kit figure') or o.get('hero target') for o in objects)
+
+
+def stated(objects, given=None):
+    """(the target, findings): what is given, which must be one (ValueError), or else the one written on the objects. A word on an object that
+    is no target, and two that differ, are findings, not errors: then there is no target."""
+    if target(given): return given, []
+    said = {}
+    for o in objects:
+        if o.get('hero target') is not None: said.setdefault(str(o['hero target']), o.name)
+    notes = [should(f'{name} states a target that is none of {", ".join(TARGETS)}: {word!r}', 'Write one of them with hero.mark(parts, mode, target=...)', object=name) for word, name in said.items() if word not in TARGETS]
+    good = sorted(w for w in said if w in TARGETS)
+    if len(good) > 1: notes.append(should(f'the parts state different targets: {", ".join(good)}', 'Mark them all with one (hero.mark(parts, mode, target=...))'))
+    return (good[0] if len(good) == 1 else None), notes
+
+
+def aimed(objects):
+    """The targets of the characters among these objects, as words for a stamp; 'not stated' for one the kit built that has none, [] where
+    there is no character. One word when all agree, else 'name: target' for each asset or object."""
+    said = {}
+    for o in objects:
+        if is_character([o]): said.setdefault(str(o.get('hero asset') or o.name), set()).update([str(o['hero target'])] if o.get('hero target') else [])
+    words = {name: ', '.join(sorted(v)) or 'not stated' for name, v in said.items()}
+    return sorted(set(words.values())) if len(set(words.values())) < 2 else [f'{name}: {word}' for name, word in sorted(words.items())]
+
+
+def _rendered(sc):
+    """The objects a render of this scene shows: not hidden from it, and in a collection that is neither excluded nor hidden from it."""
+    view = bpy.context.view_layer if sc == bpy.context.scene else sc.view_layers[0]; out = {}
+
+    def walk(c):
+        if c.exclude or c.collection.hide_render: return
+        out.update(dict.fromkeys(o for o in c.collection.objects if not o.hide_render)); [walk(x) for x in c.children]
+    if view.layer_collection is None: return [o for o in sc.objects if not o.hide_render]      # a scene nothing has looked at yet
+    walk(view.layer_collection)
+    return _instanced(out)
+
+
+def _instanced(objects):
+    """The objects, and those an empty among them puts on the picture as an instance of their collection."""
+    out = dict.fromkeys(objects); todo = list(out)
+    while todo:
+        o = todo.pop()
+        if o.instance_type != 'COLLECTION' or not o.instance_collection: continue
+        new = [x for x in o.instance_collection.all_objects if x not in out and not x.hide_render]; out.update(dict.fromkeys(new)); todo += new
+    return list(out)
+
+
 def about(findings, object='', check=''):
     """Say on which object and by which check these were found (what is already said stays). Refuses plain text: a note without a severity
     cannot be put in order, and would be lost in the file."""
@@ -140,12 +199,16 @@ def _device(sc):
     return 'processor (software graphics)' if any(w in d[0].lower() for w in ('llvmpipe', 'lavapipe', 'softpipe', 'swiftshader', 'software')) else 'graphics card'
 
 
-def stamp(scene=None):
-    """What a picture made now, or this list, is made by: two of them can only be compared by someone who knows."""
+def stamp(scene=None, shown=None):
+    """What a picture made now, or this list, is made by: two of them can only be compared by someone who knows. shown: the objects that are
+    on the picture, when not all that the scene renders are; their targets are printed."""
     sc = scene or bpy.context.scene; r, v = sc.render, sc.view_settings; device, d = _device(sc), _driver()
     driver = 'none needed' if r.engine == 'CYCLES' and device == 'processor' else ', '.join(d) if d else 'not readable before something is drawn'
-    return {'blender': bpy.app.version_string, 'engine': r.engine, 'device': device, 'driver': driver, 'view transform': v.view_transform, 'look': v.look,
-            'exposure': round(v.exposure, 3), 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
+    out = {'blender': bpy.app.version_string, 'engine': r.engine, 'device': device, 'driver': driver, 'view transform': v.view_transform, 'look': v.look,
+           'exposure': round(v.exposure, 3), 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
+    there = _rendered(sc); aim = aimed(there if shown is None else [o for o in _instanced(shown) if o in there])
+    if aim: out['target'] = ', '.join(aim)
+    return out
 
 
 MADE = ('blender', 'engine', 'device', 'view transform', 'look', 'exposure')         # what changes a picture
@@ -162,9 +225,12 @@ def stamp_of(paths):
     no 'blender', 'engine' or other entry that a script could take for the pictures' own."""
     said = [marked(p) for p in paths]
     known = said and all(s and 'blender' in s for s in said)
-    if known and not any(apart(said[0], s) for s in said): return said[0]
+    aims = list(dict.fromkeys(s['target'] for s in said if s and s.get('target')))                 # every picture's own, not the first one's
+    if aims and any(s and not s.get('target') for s in said): aims += ['not stated'] * ('not stated' not in aims)
+    aim = ', '.join(aims)
+    if known and not any(apart(said[0], s) for s in said): return {**said[0], 'target': aim} if aim else said[0]
     why = 'the pictures were made in different ways' if known else 'the pictures do not say what made them'
-    return {'speaks of': f'the scene when this sheet was made; {why}', 'scene': stamp()}
+    return {'speaks of': f'the scene when this sheet was made; {why}', 'scene': {**stamp(), **({'target': aim} if aim else {})}}
 
 
 def _in_words(s):
@@ -174,7 +240,8 @@ def _in_words(s):
     if s['driver'] != 'none needed': parts.append(f'driver: {s["driver"]}')
     look = f', {s["look"]}' if s['look'] not in ('', 'None') else ''
     exposure = f', exposure {s["exposure"]:+g}' if s['exposure'] else ''
-    return parts + [f'view {s["view transform"]}{look}{exposure}', s['date']]
+    aim = [f'target: {s["target"]}'] if s.get('target') else []
+    return parts + [f'view {s["view transform"]}{look}{exposure}', *aim, s['date']]
 
 
 def _lines(parts, wide, room):
@@ -247,7 +314,7 @@ def mark(path, said=None):
     with open(path, 'rb') as f: b, places = f.read(), [(kind, _ours(kind, body), start, end) for kind, body, start, end in _chunks(f)]
     if not places: raise ValueError(f'{path} is not a PNG: only a PNG can carry the stamp')
     said = said or stamp(); whole = 'blender' in said or 'scene' in said                    # a stamp of its own, or a word to add to the one that is there
-    more = {k: v for k, v in (marked(path) or {}).items() if not (whole and k in (*MADE, 'driver', 'date', 'speaks of', 'scene'))}
+    more = {k: v for k, v in (marked(path) or {}).items() if not (whole and k in (*MADE, 'driver', 'date', 'speaks of', 'scene', 'target'))}
     said = {**more, **said}
     text = b'iTXt' + b'blender-art-skills\0\0\0\0\0' + json.dumps(said).encode('utf-8'); new = struct.pack('>I', len(text) - 4) + text + struct.pack('>I', zlib.crc32(text))
     view = memoryview(b); out = [view[:8]]

@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-01 After an edit, vertex.normal is the edited normal
+- Saw: A measure of how far edited normals had been turned read zero on a head that was plainly rounded.
+- Cause: Once a mesh has custom normals, `vertex.normal` and `vertex_normals` give those back, not the surface's (Blender 5.0.1 and 5.3.1).
+- Do: To compare with the surface, take a copy of the mesh, remove its `custom_normal` attribute and read `corner_normals`, as `figure_check.face_shade` does; or use bmesh `normal_update()`.
+- Proof: tests/test_target.py "fault: edited normals that snap on and off are a should fix for the game target, and a note with none stated"
+
 ## 2026-12-25 Without a graphics context Eevee ends the process
 - Saw: A script stopped in the middle of the first Eevee render with no Python error and no picture.
 - Cause: On a machine with no window and no graphics driver Blender cannot draw, and it aborts instead of raising an error.

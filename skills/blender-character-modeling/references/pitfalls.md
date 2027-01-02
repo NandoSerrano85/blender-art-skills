@@ -19,13 +19,6 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Hips that swing like a gate | The hip joints are as far apart as the hips are wide | The joints lie a tenth of the height apart; the width of the hips is flesh and the top of the thigh bones | `figure_check.anatomy` |
 | A stick figure with good joints | Waist, chest, thigh or calf more than a fifth under a measured adult | Thicken it; a slim adult's waist is 0.15 of the height wide, the thigh 0.10 thick | `figure_check.anatomy` |
 
-## A head to match a drawing
-
-| What you see | Why | Put it right | Caught by |
-|---|---|---|---|
-| The far eye shrinks to a sliver when the head turns | The head is round across the eyes: at 30 degrees `Head()` keeps 67 % of the eye, a face of exponent 2 drawn on narrower lines 40 % | `Head.from_cuts` with a band of about 2.8 at the height of the eyes; then `face(head, parts, table='anime')` | `figure_check.face`, `figure_check.far_eye` |
-| The face looks flat: one slab from brows to mouth, a straight wall from the side | Rows alone, or a high exponent over much of the face: nothing is hollow or full | Keep the forms of `from_cuts` (`form=`) and the exponent's band narrow; look at it grey, without eyes | `figure_check.face` |
-
 ## People of every age
 
 | What you see | Why | Put it right | Caught by |
@@ -42,6 +35,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
+| Shade shapes on a face snap on and off as the sun goes round | Custom normals in flat groups: each group turns from lit to shade at once. Right for one fixed light, wrong for a free camera | For a game round them (`toon.round_normals`); keep drawn groups for `target='drawn'` (the targets page of `blender-art-director`) | `figure_check.face_shade` |
+| Ears dark with the sun in front and lit with it behind | The head was rounded into a ball together with parts that stick out | Round the head without them, or make them parts of their own | `figure_check.face_shade` |
+| Light breaks into a star round the mouth | Many triangles meet at one point and the normals are the mesh's own | Rings of quads round the mouth, or edited normals | `figure_check.mouth_fan` |
 | A lumpy sculpt that has lost the likeness | Detail was added before the large shapes were right | Finish each stage over the whole head at the lowest resolution that holds it (`heads.md`) | eye |
 | A realistic face looks uncanny, with dead eyes | The iris size is off, or the eyes are not separate balls under lids that have thickness | Make the eyes as separate balls and wrap the lids round them | eye |
 | A face that is correct but lifeless | Perfect left and right symmetry | Finish it symmetric, then break it a little: a brow, a tilt of the head | eye |
@@ -49,6 +45,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A drawn face cannot blink or speak in the engine | Eyes and mouth were rebuilt for each picture, so the file holds one face | `figure.expressions()` builds them with shape keys; set them with `express()` | eye |
 | Pinches at the crown and under the chin once the head is subdivided or rigged | `figure.Head` closes its top and bottom with one 96-sided face each | Fill the two small caps with quads, or leave the head unsubdivided (it is dense already) | `mesh_check.check` |
 | UVs, weights or colours are gone after a remesh | A voxel remesh makes a new mesh and drops every data layer; it also ignores modifiers and shape keys | Remesh early, unwrap and weight afterwards; use Multiresolution once the clean base exists | eye |
+| A head to match a drawing whose far eye turns to a sliver, or whose face is one flat slab | Round across the eyes (`Head()` keeps 67 % of the far eye at 30 degrees); or rows with no soft forms, or a high exponent over much of the face | `Head.from_cuts`: a band of about 2.8 at the eyes only, `form=` kept; `face(head, parts, table='anime')`; look at it grey, without eyes | `figure_check.face`, `figure_check.far_eye` |
 | A child's face reads as a small adult, although the eyes are large | A pointed chin and a flat lower face: the plain head's jaw runs in a V. Big eyes alone do not make a child | `figure.Head(age=...)`: full lower cheeks, a low eye line, chin set back, small nose and mouth. Look at the outline, not at the eyes | eye |
 | An old face reads as an adult with lines, or as lumps | The shape did not change: lids, eyes, nose, lips, ears and jaw line say age first. Several small bumps side by side read as damage | `figure.Head(age='elder')`: shapes broad and shallow, one fold from nose to mouth | eye |
 | A face by age is wrong where it can be told: a grown head as round as a child's, grown eyes low, a child's eyes half way up | The head was built without an age, or with another one | `figure.Head(age=...)`; `face=` for one value | `figure_check.face` (only these; the rest of an age is drawn by eye) |
@@ -81,8 +78,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | IK (a limb that follows a target) does nothing, and the limb looks stiff | The two bones of the limb lie on one perfectly straight line | Move the knee a little forward and the elbow a little back; one degree is enough | `figure_check.skeleton` |
 | Pose mirroring and engine retargeting work backwards | `.L` bones lie on -X: the character's own left is +X when it faces -Y | Swap the names | `figure_check.skeleton` |
-| Mirroring of poses and weights skips a bone | A side bone has no partner | Give every `.L` its `.R` | `figure_check.skeleton` |
-| The same pose bends the two sides differently | Left and right bones do not mirror each other | Build one side and mirror it | `figure_check.skeleton` |
+| Mirroring of poses and weights skips a bone, or the same pose bends the two sides differently | A side bone has no partner, or left and right bones do not mirror each other | Give every `.L` its `.R`: build one side and mirror it | `figure_check.skeleton` |
 | A pair of bones is not treated as a pair | No side in the name while off the centre line; Blender does not read `armL` as a side | Name them `.L` and `.R`, or move them onto x = 0 | `figure_check.skeleton` |
 | An engine refuses the skeleton, or part of the character stays behind | More than one bone has no parent | Give the skeleton one root that moves everything | `figure_check.skeleton` |
 | A bone and all that hangs from it vanish | The bone has no length, so Blender deletes it | Give its head and tail different points | `figure_check.skeleton` |
@@ -96,7 +92,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| Skin shows through the clothes | Part of the garment lies under the skin | Grow it with a larger gap, or hide the covered skin with a Mask modifier | `figure_check.through` |
+| Skin shows through the clothes | Part of the garment lies under the skin | Grow it with a larger gap, or take the covered skin away (`garment.hide_under`) | `figure_check.through` |
+| Skin shows through the clothes only when the figure moves | The fit was judged standing, and a fold at hip or shoulder carries skin and cloth differently | `garment.let_out(body, [legs, shirt])`, then look at the poses; a chibi needs more room than an adult (shirt 1.6, trousers 3 times), and its deep sit is shallower (`garment.poses_of(body)`) | `garment.clip_test` |
+| A hem goes thin or round once the cloth is subdivided | The rim rings are not creased: a square hem keeps 63 % of its thickness, a round one 83 %, creased ones 95 % | `garment.from_body(hem='soft' or 'hard')` creases them | eye |
+| Hidden skin comes back in the game engine | It was hidden by a Mask modifier, which the glTF export leaves out | `garment.hide_under` deletes the faces | eye |
+| Trousers show through the shirt worn over them | Both stand about as far off the skin, so each hem crosses the other layer | Give the outer one more offset (`tshirt` has twice the trousers'), and list garments innermost first so that `let_out` keeps the order | eye |
 | Wide clothes look like a painted-on shell | A garment grown from the skin is as smooth as the skin | Grow it 3 cm out and let it fall: `figure.drape(cloth, body)`. It clings where the body is wider than the cloth, so cut skirts and coats wider first | eye |
 | A garment dips under the skin it was grown from | Smoothing draws a coarse skin (a chibi, a light skin) inward by more than the gap | `figure.garment` lifts back whatever sank, each point straight out from where it grew, and none ends under the skin. If it still shows: the garment was edited afterwards, or it was grown from another skin than the one it lies on | `figure_check.through` |
 | `figure.garment` stops with "nothing of the body is inside that range" | `where(point)` is true for no whole face; points are in world metres | Read the heights from `body.joints` | eye |

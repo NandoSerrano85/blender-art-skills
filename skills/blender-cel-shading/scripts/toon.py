@@ -395,12 +395,14 @@ def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mas
     shade at that height comes sooner from the sides, under 1 later. smooth: rounds of averaging each normal with its neighbours', over
     the whole mesh, masked or not: small waves in the shade's edge go (at the crown and sides too), cheek and nose stay (10 to 40 on a head
     of some 13,000 points)."""
+    if not isinstance(smooth, int) or smooth < 0: raise ValueError(f'round_normals: smooth={smooth!r} is a number of rounds, 0 or more')
+    if not isinstance(widths, (tuple, list)) or not all(isinstance(w, (tuple, list)) and len(w) == 2 for w in widths): raise ValueError(f'round_normals: widths={widths!r} is a list of (height, factor) pairs')
     me = obj.data; co = [v.co for v in me.vertices]
     low, high = (Vector(g(p[i] for p in co) for i in range(3)) for g in (min, max))
     if box:
         c = (low + high) / 2 if centre is None else Vector(centre); squash = tuple(max((high[i] - low[i]) / 2, 1e-9) * squash[i] for i in range(3))
     else: c = Vector(centre) if centre is not None else sum(co, Vector()) / len(co)
-    steps = sorted(widths); out = []; 
+    steps = sorted(widths); out = []
     for v in me.vertices:
         d = v.co - c; d = Vector((d.x / squash[0], d.y / squash[1], d.z / squash[2]))
         h = (v.co.z - low.z) / max(high.z - low.z, 1e-9)

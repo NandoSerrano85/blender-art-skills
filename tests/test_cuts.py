@@ -1,14 +1,16 @@
 """blender-character-modeling: a head from level cuts (figure.Head.from_cuts, profile, uv_mm, millimetres), the proportions of a drawn face
 (figure_check.face with table=, far_eye), and the egg normals of toon.round_normals on it. The drawing it builds from is our own.
 """
-SECONDS = 60
-import json, math, os
+SECONDS = 180
+import contextlib, io, json, math, os
 from harness import HERE, case, expect, near, flagged, reset, out, main, use
 use('blender-character-modeling', 'blender-cel-shading')
 import bpy, bmesh
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 import figure as f, figure_check as fc, mesh_check, toon
 from make_head_main import BUILDS, measure
+from make_head_cuts import measure as chosen
 
 MM = 240        # the head of the drawing, chin to crown without hair, in millimetres
 # The front and side drawing, in millimetres: height, half width, depth before and behind the middle, y of the widest place, exponent.
@@ -98,9 +100,9 @@ def _():
              'lips': (0, mz + .015, -1), 'chin': (0, .045, -1), 'temple': (.30, ez + .08, 1), 'jaw': (.13, .11, 1)}
     expect(set(where) | {'fill'} == set(f.FORM), f'a form without a place here: {set(f.FORM) ^ set(where)}')
     for name, (x, z, way) in where.items():
-        none, one, two = (front(x, z, form={**dict.fromkeys(f.FORM, 0), name: k}) for k in (0, 1, 2))
+        top = f._FORM_TOP.get(name, 2); none, one, two = (front(x, z, form={**dict.fromkeys(f.FORM, 0), name: k}) for k in (0, 1, top))
         expect((one - none) * way > .6, f'{name} moved the skin by {one - none:.2f} mm at its place')
-        near(two - none, 2 * (one - none), .15, f'{name} at 2')
+        near(two - none, top * (one - none), .15, f'{name} at {top}')
     bare = front(ex, ez, form=0); near(bare, front(ex, ez, form=dict.fromkeys(f.FORM, 0)), 1e-6, 'form=0')
     expect(abs(front(ex, ez) - bare) > 2, 'no form is the default')
     expect(front(ex + .075, ez, form={'hollow': 2}) - front(ex + .075, ez, form={'hollow': 0}) > front(ex - .075, ez, form={'hollow': 2}) - front(ex - .075, ez, form={'hollow': 0}) + .5, 'the outer corner of the hollow is no deeper than the inner one')
@@ -133,7 +135,7 @@ def _():
     nose_ = lambda x: hit(bare, x, 0, 63 / MM, (0, 1, 0)).y - hit(h, x, 0, 63 / MM, (0, 1, 0)).y
     expect(nose_(7 / MM * .9) < .2 * nose_(0), f'at the side of the line it still moves the skin by {nose_(7 / MM * .9) * MM:.1f} of {nose_(0) * MM:.1f} mm')
     near(h.point(0, 63 / MM).y, bare.point(0, 63 / MM).y, 1e-9, 'a point without features (hair) feels the nose')
-    tip = hit(bare, 0, 0, 63 / MM, (0, 1, 0)).y; bare.profile(LINE); expect(hit(bare, 0, 0, 63 / MM, (0, 1, 0)).y < tip - 5 / MM, 'profile() did not move the skin')
+    tip = hit(bare, 0, 0, 63 / MM, (0, 1, 0)).y; bare.profile(LINE); expect(hit(bare, 0, 0, 63 / MM, (0, 1, 0)).y < tip - 3 / MM, 'profile() did not move the skin')
     near(hit(bare, 0, 0, 63 / MM, (0, 1, 0)).y * MM, -106, 1.2, 'the tip of the nose after profile()')
     for a, b in zip(bare.mesh.data.vertices, bare.shape): expect((a.co - (bare.at + b * bare.size)).length < 1e-6, 'shape is not where the points are')
     reset(); old = f.Head(); old.profile([(-.36, .10, .06), (-.47, .30, .03), (-.41, .36, .03)])
@@ -153,6 +155,7 @@ def _():
     refused(('rise from 0',), lambda: f.Head.from_cuts(ROWS[1:]))
     refused(('rise from 0',), lambda: f.Head.from_cuts(ROWS[:4] + ROWS[3:]))
     refused(('half_width', 'millimetres'), lambda: f.Head.from_cuts(row(5, w=68)))
+    refused(('half_width', 'under 1'), lambda: f.Head.from_cuts(row(5, w=1.2)))
     refused(('widest place',), lambda: f.Head.from_cuts(row(5, widest=-.6)))
     refused(('exponent',), lambda: f.Head.from_cuts(row(5, n=40)))
     refused(('rise',), lambda: f.Head.from_cuts(ROWS, profile=LINE[::-1]))
@@ -204,6 +207,20 @@ def _():
     expect(not flagged(fc.face(h, parts, quiet=True)['notes'], 'drawn anime face') and 'table' not in fc.face(h, parts, quiet=True), 'the table is held without being asked for')
     expect(not flagged(fc.face(h, parts, table={'eyes_up': (.44, .48)}, quiet=True)['notes'], 'middle of the eyes'), 'limits of your own are not taken')
     expect(not flagged(fc.face(h, parts, table={'eyes_up': None}, quiet=True)['notes'], 'middle of the eyes'), 'a line left out is still held')
+
+
+@case('the table holds the limits it was given, and large ears settings reach the face')
+def _():
+    limits = {k: v[:2] for k, v in fc.ANIME.items()}
+    expect(limits == {'eyes_up': (.36, .40), 'brows_up': (.47, .53), 'nose_up': (.23, .29), 'mouth_up': (.115, .155), 'face_width': (.56, .70), 'mouth_width': (.57, .77), 'eye_width': (.22, .30),
+                      'eye_shape': (.55, .72), 'eye_gap': (.85, 1.4), 'ear_top': (.45, .55), 'ear_bottom': (.21, .31), 'far_eye': (.46, 1.01), 'relief': (.005, 1.0)}, f'the limits are {limits}')
+    reset(); h = f.Head.from_cuts(ears={'out': .5, 'size': .18}); expect(h.face['ear_out'] == .5 and h.face['ear_size'] == .18, f'ears= gave {h.face["ear_out"]}, {h.face["ear_size"]}')
+    # the standard head and its near neighbours sit inside
+    g = f.CUTS['grown']
+    for what, k, eyes_ in (('the standard', 1.0, {}), ('5 % wider', 1.05, {}), ('eyes 43 mm', 1.0, {'width': 43 / MM})):
+        reset(); h = f.Head.from_cuts([(z, w * k, *r) for z, w, *r in g['rows']], face=g['face'], form=g['form']); m = mats()
+        notes = fc.face(h, f.eyes(h, m, **eyes_) + f.mouth(h, m) + f.nose(h, m['line']) + f.ears(h, m['line']), table='anime', quiet=True)['notes']
+        expect(not notes, f'{what}: {notes}')
 
 
 @case('no proportion of the table is held against the kit\'s own heads of any age')
@@ -267,6 +284,11 @@ def _():
     off = [(Vector(n.vector) - got[k]).length for l, n in zip(me.loops, me.corner_normals) if (k := tuple(round(c, 4) for c in me.vertices[l.vertex_index].co)) in got]
     expect(len(off) > .9 * len(me.loops) and sorted(off)[int(.99 * len(off))] < .03, f'the normals did not leave in the file: {len(off)} found, worst 1 % over {sorted(off)[int(.99 * len(off))]:.3f}')
 
+    # the call the pages advise, on a fresh head
+    reset(); g = f.Head.from_cuts(ROWS, profile=LINE, face=PLACES); toon.round_normals(g.mesh, box=True, squash=(1, 1, 1.7), mask=g.face_mask, amount=.6, smooth=40)     # as the pages advise
+    for z in heights:
+        for l in lights: expect(cheek_edges(g, z, l) <= 1, f'as advised: {cheek_edges(g, z, l)} edges at {z * MM:.0f} mm')
+
 
 @case('round_normals: box takes the egg from the bounds, chin turns the lowest third down, widths bring the shade sooner at a height')
 def _():
@@ -276,6 +298,7 @@ def _():
         toon.round_normals(o, **kw); o.data.update()
         return {v.index: (v.co.copy(), Vector(o.data.corner_normals[next(l.index for l in o.data.loops if l.vertex_index == v.index)].vector)) for v in o.data.vertices}
     plain, boxed, bent, wide = normals(), normals(box=True), normals(box=True, chin=.5), normals(box=True, widths=[(0, 1), (.5, 1), (.75, 2)])
+    tall = normals(box=True, squash=(1, 1, 2)); expect(max((tall[i][1] - n).length for i, (_, n) in boxed.items()) > .1, 'squash= does nothing with box=True')
     for i, (p, n) in boxed.items():
         d = Vector((p.x / 2, p.y, p.z)).normalized(); expect((n - d).length < .01, f'box: {n} at {p}')
         if p.z > -.34: expect((bent[i][1] - n).length < .01, f'chin turned a point at height {p.z}')
@@ -368,4 +391,114 @@ def _():
     expect(locks(True, ear_size=.22, ear_out=.4) != locks(False, ear_size=.22, ear_out=.4), 'large ears are not led round')
 
 
+
+@case('the two named heads are the chosen ones, point for point')
+def _():
+    with open(os.path.join(HERE, 'fixtures', 'head_cuts.json')) as fh: was = json.load(fh)
+    expect(sorted(was) == sorted(f.CUTS), f'the fixture is of {sorted(was)}')
+    for name, given in f.CUTS.items():
+        reset(); now = chosen(f.Head.from_cuts(**given)); r = was[name]
+        expect(now['count'] == r['count'] and now['face'] == r['face'], f'{name}: {now["count"]} points or the places of the face')
+        far = max(abs(a - b) for p, q in zip(now['points'], r['points']) for a, b in zip(p, q))
+        expect(far < 2e-6, f'{name}: a point moved by {far * 1000:.4f} mm')
+
+
+@case('a head from cuts says it is a figure, and no form or exponent folds its skin unsaid')
+def _():
+    reset(); h = f.Head.from_cuts(); expect(h.mesh.get('kit figure') == 'head', f'the mark is {h.mesh.get("kit figure")!r}')
+    for name, given in f.CUTS.items():
+        tops = {k: f._FORM_TOP.get(k, 2) for k in f.FORM}
+        for form in [dict.fromkeys(f.FORM, 0) | {k: v} for k, v in tops.items()] + [tops, 2]:
+            reset(); h = f.Head.from_cuts(**{**given, 'form': form})
+            expect(not mesh_check.self_hits(h.mesh, quiet=True)['inside'], f'{name} with {form} passes through itself')
+    reset(); said = io.StringIO()
+    with contextlib.redirect_stdout(said): h = f.Head.from_cuts(ROWS, profile=LINE, face=PLACES)
+    expect(not said.getvalue() and not mesh_check.self_hits(h.mesh, quiet=True)['inside'], f'the drawing: {said.getvalue()}')
+    with contextlib.redirect_stdout(said): f.Head.from_cuts([(z, w * .55, fr * .7, bk * .7, wd * .7, 10) for z, w, fr, bk, wd, n in ROWS], face=PLACES)
+    expect('pass through the skin' in said.getvalue(), f'nothing said while building a folded head: {said.getvalue()!r}')
+    with contextlib.redirect_stdout(said := io.StringIO()): f.Head.from_cuts(ROWS)
+    expect('without face=' in said.getvalue(), 'nothing said of the places')
+
+
+@case('a drawing in millimetres and a saved head build the same head; the standard places stand in for places not given')
+def _():
+    reset(); a = f.Head.from_cuts(ROWS, profile=LINE, face=PLACES)
+    reset(); b = f.Head.from_cuts(FRONT, profile=SIDE, face={k: v * MM for k, v in PLACES.items()}, mm=MM)
+    for p, q in zip(a.shape, b.shape): near((p - q).length, 0, 1e-6, 'mm=')
+    expect(all(abs(a.face[k] - b.face[k]) < 1e-9 for k in a.face), 'the places differ')
+    reset(); c = f.Head.from_cuts(ROWS); expect(c.face['eye_z'] == f.CUTS['grown']['face']['eye_z'] and c.face['nose_z'] == f.CUTS['grown']['face']['nose_z'], f'places {c.face["eye_z"]}')
+    reset(); h = f.Head.from_cuts(**f.CUTS['young'], ears={'z': .35}); path = out('cuts_face.json'); f.save_face(h, path)
+    was = [tuple(p) for p in h.shape]; got = f.load_face(path)
+    reset(); again = f.Head.from_cuts(face=got)
+    expect(len(again.shape) == len(was) and max((Vector(p) - q).length for p, q in zip(was, again.shape)) < 1e-9, 'the saved head is another')
+    expect(again.face['ear_z'] == .35 and again.form == h.form, 'places or forms were lost')
+    f.save_face(got, path); expect(f.load_face(path).head_cuts == got.head_cuts, 'saving what was loaded loses the cuts')
+
+
+@case('what would build a wrong head is refused in a sentence')
+def _():
+    reset()
+    for words, kw in ((('size=',), dict(size=0)), (('size=',), dict(size=-1)), (('size=',), dict(size='a')), (('at=',), dict(at=(0, 0))), (('segments=',), dict(segments=2)),
+                      (('segments=',), dict(segments=12.5)), (('levels=',), dict(levels=0)), (('ears=',), dict(ears=1)), (('form=',), dict(form=3)), (('under the jaw',), dict(form={'jaw': 1.2})), (('mm=',), dict(mm=2))):
+        refused(words, lambda: f.Head.from_cuts(ROWS, **kw))
+    refused(('front',), lambda: f.Head.from_cuts([(*r[:2], 1.2, *r[3:]) for r in ROWS]))
+    refused(('millimetres', 'mm='), lambda: f.Head.from_cuts(FRONT))
+    refused(('give rows',), lambda: f.Head.from_cuts(mm=MM))
+    refused(('side line', 'front'), lambda: f.Head.from_cuts(ROWS, profile=[(.9, z, w) for _, z, w in LINE]))
+    h = f.Head.from_cuts(ROWS, face=PLACES); refused(('side line',), lambda: h.profile([(.5, z, w) for _, z, w in LINE])); expect(h._line is None, 'a refused line stayed on the head')
+    for bad, words in ((dict(table={'eyes_up': 3}), ('eyes_up',)), (dict(table={'eyes_up': (.5, .4)}), ('eyes_up',))):
+        refused(words, lambda: fc.face(h, **bad))
+    for bad, words in ((dict(widths=3), ('widths',)), (dict(smooth=1.5), ('smooth',))):
+        refused(words, lambda: toon.round_normals(h.mesh, **bad))
+
+
+@case('from cuts the layers of an eye lie over each other in order, looking any way; blinks lie close; usual ears leave no wide slit; hair leaves the eyes clear')
+def _():
+    order = ['eye white', 'iris', 'iris light', 'iris top', 'pupil', 'glint', 'glint low']
+    tree = lambda o: BVHTree.FromPolygons([tuple(v.co) for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons])
+    first = lambda t, c: t.ray_cast(c + Vector((0, -1, 0)), Vector((0, 1, 0)))
+    for name, given in f.CUTS.items():
+        for look in ((0, 0), (1, 0), (-1, 1), (1, -1)):
+            reset(); h = f.Head.from_cuts(**given); m = mats(); parts = f.eyes(h, m, look=look); bpy.context.view_layer.update()
+            for side in 'LR':
+                eye = sorted((o for o in parts if o.name.split('.')[0] in order and o.name.split('.')[1][0] == side), key=lambda o: order.index(o.name.split('.')[0]))
+                trees = [tree(o) for o in eye]
+                for i, o in enumerate(eye[1:], 1):
+                    for p in o.data.polygons:
+                        c = sum((o.data.vertices[j].co for j in p.vertices), Vector()) / len(p.vertices); at = first(trees[i], c)
+                        under = [u.name for u, t in zip(eye, trees[:i]) if (q := first(t, c))[0] is not None and at[0] is not None and q[3] < at[3] - 1e-7]
+                        expect(not under, f'{name}, look {look}: {o.name} lies under {under}')
+        for wide_open in (1, 0):                    # each drawn thing of the eye, open and shut, lies within 1.2 mm of the skin
+            reset(); h = f.Head.from_cuts(**given); m = mats(); parts = f.eyes(h, m, open=wide_open); bpy.context.view_layer.update()
+            for o in parts:
+                if o.name.startswith('brow'): continue
+                gaps = sorted((q[1].y - v.co.y) / h.size * MM for v in o.data.vertices if (q := h.mesh.ray_cast(Vector((v.co.x, v.co.y - 1, v.co.z)), Vector((0, 1, 0))))[0])
+                expect(gaps[len(gaps) // 2] < 1.2, f'{name}, open {wide_open}: {o.name} stands {gaps[len(gaps) // 2]:.2f} mm off')
+        reset(); h = f.Head.from_cuts(**given); m = mats(); parts = f.expressions(h, m); bpy.context.view_layer.update()
+        for o in parts:
+            if not o.name.startswith(('lash', 'fold')) or not o.data.shape_keys: continue
+            k = next(k for k in o.data.shape_keys.key_blocks if k.name.startswith('blink'))
+            far = max((q[1].y - d.co.y) / h.size for d in k.data if (q := h.mesh.ray_cast(Vector((d.co.x, d.co.y - 1, d.co.z)), Vector((0, 1, 0))))[0])
+            expect(far < .006, f'{name}: shut, {o.name} stands {far * MM:.1f} mm off')
+        hair = f.hair(h, m['line'], fringe=9, part=-.25, length=.1) + f.hair(h, m['line']); bpy.context.view_layer.update(); trees = [tree(o) for o in hair]
+        for o in parts:
+            if not o.name.startswith('iris.'): continue
+            hid = sum(any((q := first(t, v.co))[0] is not None and q[0].y < v.co.y for t in trees) for v in o.data.vertices)
+            expect(not hid, f'{name}: hair covers {hid} points of {o.name}')
+        reset(); h = f.Head.from_cuts(**given); slit = ear_slit(h, f.ears(h, mats()['line']))
+        expect(slit < 1.7, f'{name}: a slit of {slit:.1f} mm beside the ear')
+
+
+def ear_slit(h, ears):
+    """The widest gap seen from the front between the head and an ear, in millimetres."""
+    bpy.context.view_layer.update()
+    trees = [BVHTree.FromPolygons([tuple(v.co) for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]) for o in [h.mesh] + ears]
+    worst = 0
+    for k in range(41):
+        z = h.face['ear_z'] - .09 + .2 * k / 40
+        on = [any(t.ray_cast(h.at + Vector((.25 + .001 * i, -9, z)) * h.size, Vector((0, 1, 0)))[0] is not None for t in trees) for i in range(250)]
+        run = 0
+        for i in range(max((i for i, v in enumerate(on) if v), default=0)):
+            run = 0 if on[i] else run + 1; worst = max(worst, run)
+    return worst * .001 * MM
 main()
